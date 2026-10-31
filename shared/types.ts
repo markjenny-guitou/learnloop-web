@@ -7,5 +7,6 @@ export interface LearningEvent { id: string; courseId: string; type: 'feedback' 
 export interface PlanAdjustment { id: string; courseId: string; feedbackId: string; feedbackLabel: string; documentId?: string; reason: string; rules: string[]; budget: number; signature: string; before: Task[]; after: Task[]; status: 'pending' | 'applied' | 'dismissed' | 'undone'; createdAt: string; appliedSignature?: string; appliedAt?: string }
 export interface Trace { id: string; label: string; detail: string; state: 'running' | 'done' | 'error' }
 export interface Message { id: string; role: 'user' | 'assistant'; text: string; sources: Chunk[]; traces: Trace[]; status: 'running' | 'done' | 'error' | 'cancelled' }
-export interface AIConfig { configured: boolean; model: string; embeddingModel: string }
+export interface AIConfig { configured: boolean; model: string; embeddingModel: string; provider?: string }
+export interface AIConnectionCheck { checkedAt: string; results: Array<{ capability: 'tools' | 'embedding'; ok: boolean; message: string }> }
 export type View = 'overview' | 'materials' | 'workspace' | 'plan' | 'review' | 'notes' | 'settings' | 'quiz'

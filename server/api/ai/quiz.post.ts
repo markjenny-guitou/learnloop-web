@@ -1,7 +1,7 @@
 import { streamText, tool } from 'ai'
 import { z } from 'zod'
 import { quizSettingsSchema, quizSourceSchema, quizOutputSchema, reviewsOutputSchema, questionSchema } from '../../../shared/quiz'
-import { modelProvider, limitRequest } from '../../utils/provider'
+import { modelProvider, limitRequest, modelErrorMessage } from '../../utils/provider'
 
 const bodySchema=z.object({mode:z.enum(['generate','review']),settings:quizSettingsSchema,sources:z.array(quizSourceSchema).min(1).max(10),responses:z.array(z.object({question:questionSchema.extend({id:z.string().max(100)}),answer:z.string().max(3000)})).max(5).default([])})
 export default defineEventHandler(async event=>{
@@ -25,7 +25,7 @@ export default defineEventHandler(async event=>{
     messages:[{role:'user',content:JSON.stringify(body)}],
     tools:reviewing?{submitReview:tool({description:'提交带原文依据的学习点评',inputSchema:reviewsOutputSchema})}:{submitQuiz:tool({description:'提交带原文依据的练习题，或说明资料不足',inputSchema:quizOutputSchema})},
     toolChoice:{type:'tool',toolName:name},maxOutputTokens:7500,maxRetries:0,abortSignal:abort.signal,
-    providerOptions:{'learning-provider':{enable_thinking:false}}
+    providerOptions:{learningProvider:{enable_thinking:false}}
   })
   setHeader(event,'Content-Type','text/event-stream; charset=utf-8');setHeader(event,'Cache-Control','no-cache, no-transform');setHeader(event,'X-Accel-Buffering','no')
   const encoder=new TextEncoder()
@@ -37,12 +37,12 @@ export default defineEventHandler(async event=>{
         let received=0;let submitted=false
         for await(const part of result.fullStream){
           if(part.type==='tool-input-delta'){received+=part.delta.length;send({type:'progress',received})}
-          if(part.type==='error')throw new Error('Model error')
+          if(part.type==='error')throw part.error
           if(part.type==='tool-call' && part.toolName===name){if(submitted)throw new Error('Duplicate result');const schema=reviewing?reviewsOutputSchema:quizOutputSchema;const output=schema.parse(part.input);send({type:'result',output});submitted=true}
         }
         if(!submitted)throw new Error('No structured result')
         send({type:'done'})
-      }catch{send({type:'error',message:abort.signal.aborted?'处理已超时或取消，请重试。':'模型输出未完成或结构不符合要求，请重试。'})}
+      }catch(error){send({type:'error',message:abort.signal.aborted?'处理已超时或取消，请重试。':`${modelErrorMessage(error)} 若连接正常，请检查输出结构后重试。`})}
       finally{clearTimeout(timeout);closed=true;controller.close()}
     },cancel(){abort.abort();clearTimeout(timeout)}
   }))

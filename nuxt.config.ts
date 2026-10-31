@@ -13,9 +13,9 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     aiApiKey: '',
-    aiBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    aiModel: 'qwen-plus',
-    aiEmbeddingModel: 'text-embedding-v4'
+    aiBaseUrl: 'https://api.siliconflow.cn/v1',
+    aiModel: 'deepseek-ai/DeepSeek-V4-Flash',
+    aiEmbeddingModel: 'BAAI/bge-m3'
   },
   typescript: { strict: true }
 })

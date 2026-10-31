@@ -1,7 +1,7 @@
 import { streamText, tool, type ModelMessage } from 'ai'
 import { z } from 'zod'
 import { toolSchemas } from '../../../shared/ai-tools'
-import { modelProvider, limitRequest } from '../../utils/provider'
+import { modelProvider, limitRequest, modelErrorMessage } from '../../utils/provider'
 
 const callSchema = z.object({ id: z.string().max(200), name: z.enum(['searchMaterials', 'getLearningState', 'getPracticeResults', 'proposeStudyPlan']), input: z.record(z.string(), z.unknown()), output: z.string().max(18000) })
 const bodySchema = z.object({
@@ -38,7 +38,7 @@ export default defineEventHandler(async event => {
     maxOutputTokens: 3500,
     maxRetries: 0,
     abortSignal: abort.signal,
-    providerOptions: { 'learning-provider': { enable_thinking: false } }
+    providerOptions: { learningProvider: { enable_thinking: false } }
   })
   setHeader(event, 'Content-Type', 'text/event-stream; charset=utf-8')
   setHeader(event, 'Cache-Control', 'no-cache, no-transform')
@@ -51,10 +51,10 @@ export default defineEventHandler(async event => {
         for await (const part of result.fullStream) {
           if (part.type === 'text-delta') send({ type: 'text', text: part.text })
           if (part.type === 'tool-call') send({ type: 'tool', id: part.toolCallId, name: part.toolName, input: part.input })
-          if (part.type === 'error') send({ type: 'error', message: '模型请求失败，请检查配置或稍后重试。' })
+          if (part.type === 'error') throw part.error
         }
         send({ type: 'done' })
-      } catch { if (!abort.signal.aborted) send({ type: 'error', message: '模型连接中断，请重试。' }) }
+      } catch (error) { if (!abort.signal.aborted) send({ type: 'error', message: modelErrorMessage(error) }) }
       finally { clearTimeout(timeout); controller.close() }
     },
     cancel() { abort.abort(); clearTimeout(timeout) }
