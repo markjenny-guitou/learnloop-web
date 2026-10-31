@@ -1,0 +1,6 @@
+<script setup lang="ts">
+import { ArrowUp, ArrowUpRight, ArrowRight, ArrowLeft, BookOpen, BookOpenCheck, CalendarDays, Check, CheckCheck, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock3, Command, Download, File, FileText, FolderOpen, GraduationCap, LayoutDashboard, Leaf, LoaderCircle, Menu, MessageSquare, MoreHorizontal, Pause, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, Square, StickyNote, Target, Trash2, Upload, X, Zap, CircleHelp, PanelRightOpen, ExternalLink, AlertCircle, Timer, Database, Link, Pencil, RotateCcw } from 'lucide-vue-next'
+const icons = { ArrowUp, ArrowUpRight, ArrowRight, ArrowLeft, BookOpen, BookOpenCheck, CalendarDays, Check, CheckCheck, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, Clock3, Command, Download, File, FileText, FolderOpen, GraduationCap, LayoutDashboard, Leaf, LoaderCircle, Menu, MessageSquare, MoreHorizontal, Pause, Play, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, Square, StickyNote, Target, Trash2, Upload, X, Zap, CircleHelp, PanelRightOpen, ExternalLink, AlertCircle, Timer, Database, Link, Pencil, RotateCcw }
+defineProps<{ name: string; size?: number }>()
+</script>
+<template><component :is="icons[name as keyof typeof icons] || Circle" :size="size || 20" :stroke-width="1.7" aria-hidden="true" /></template>

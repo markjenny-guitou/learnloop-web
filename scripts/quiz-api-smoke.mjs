@@ -1,0 +1,35 @@
+import { createServer } from 'node:http'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+// Isolated protocol server; no provider credentials or teaching content are used.
+const upstream=createServer(async(req,res)=>{
+  let text='';for await(const chunk of req)text+=chunk
+  const body=JSON.parse(text)
+  const data=JSON.parse(body.messages.at(-1).content)
+  const tool=body.tool_choice.function.name
+  const evidence=[{chunkId:data.sources[0].id,quote:'流程记录的唯一状态是 LOCAL_READY'}]
+  const output=tool==='submitQuiz'?{status:'ready',note:'仅验证协议',questions:[{kind:'single',stem:'请选择流程记录中出现的状态标记',options:['LOCAL_READY','LOCAL_WAIT','LOCAL_STOP','LOCAL_SKIP'],answer:'A',explanation:'对照流程中的状态文本进行核对。',evidence}]}:{reviews:[{questionId:data.responses[0].question.id,verdict:'partial',feedback:'仅用于协议响应与数据结构验证。',evidence}]}
+  res.writeHead(200,{'Content-Type':'text/event-stream'})
+  const chunk=(delta,finish_reason=null)=>`data: ${JSON.stringify({id:'protocol-check',object:'chat.completion.chunk',created:1,model:'protocol-model',choices:[{index:0,delta,finish_reason}]})}\n\n`
+  res.write(chunk({role:'assistant',tool_calls:[{index:0,id:'call-protocol',type:'function',function:{name:tool,arguments:''}}]}))
+  const args=JSON.stringify(output)
+  for(let i=0;i<args.length;i+=80)res.write(chunk({tool_calls:[{index:0,function:{arguments:args.slice(i,i+80)}}]}))
+  res.write(chunk({},'tool_calls'));res.end('data: [DONE]\n\n')
+})
+upstream.listen(0,'127.0.0.1');await once(upstream,'listening')
+const port=upstream.address().port
+const server=spawn(process.execPath,['.output/server/index.mjs'],{env:{...process.env,PORT:'3197',NITRO_PORT:'3197',HOST:'127.0.0.1',NITRO_HOST:'127.0.0.1',NUXT_AI_API_KEY:'protocol-test-only',NUXT_AI_BASE_URL:`http://127.0.0.1:${port}/v1`,NUXT_AI_MODEL:'protocol-model'},stdio:['ignore','pipe','pipe']})
+server.stdout.resume();server.stderr.resume()
+try{
+  let ready=false
+  for(let n=0;n<60;n++){try{const response=await fetch('http://127.0.0.1:3197/api/ai/status');if((await response.json()).configured){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,250))}
+  if(!ready)throw new Error('Protocol app failed to start')
+  const settings={count:1,kind:'single',difficulty:'基础理解',target:''}
+  const sources=[{id:'chunk-test',documentId:'doc-test',name:'协议占位',page:1,text:'流程记录的唯一状态是 LOCAL_READY，此标记仅用于软件验证，不属于教学素材。'}]
+  const call=async body=>{const response=await fetch('http://127.0.0.1:3197/api/ai/quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});const text=await response.text();if(!response.ok)throw new Error('Route status: '+response.status);const events=text.split('\n\n').filter(f=>f.startsWith('data: ')).map(f=>JSON.parse(f.slice(6)));if(events.some(e=>e.type==='error') || !events.some(e=>e.type==='done'))throw new Error('Structured stream failed: '+JSON.stringify(events));if(!events.some(e=>e.type==='progress'&&e.received>0))throw new Error('Missing real tool-input progress');return events.find(e=>e.type==='result').output}
+  const generated=await call({mode:'generate',settings,sources})
+  if(generated.questions.length!==1)throw new Error('Generation output missing')
+  const reviewed=await call({mode:'review',settings,sources,responses:[{question:{...generated.questions[0],id:'q-test',kind:'short',options:[]},answer:'协议测试作答'}]})
+  if(reviewed.reviews[0].questionId!=='q-test')throw new Error('Review output missing')
+  console.log('PASS: 生产构建下，AI SDK → 本地兼容协议 → 流式工具参数 → 结构化出题/点评。仅协议验证，未调用真实供应商。')
+}finally{server.kill();await new Promise(resolve=>upstream.close(resolve));upstream.closeAllConnections()}
