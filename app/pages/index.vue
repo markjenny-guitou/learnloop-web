@@ -20,8 +20,31 @@ const nav = [
 const view = computed<View>(() => [...nav.map(n => n.id), 'settings'].includes(String(route.query.view)) ? route.query.view as View : 'overview')
 const viewLabel = computed(() => nav.find(n => n.id === view.value)?.label ?? '设置与数据')
 const mobileNav = ref(false)
+const sidebarCollapsed = ref(false)
+const sidebarTouched = ref(false)
+const isMobile = ref(false)
+const sidebar = ref<HTMLElement>()
+const content = ref<HTMLElement>()
+const sidebarHidden = computed(() => isMobile.value ? !mobileNav.value : sidebarCollapsed.value)
+const { refreshMotion } = usePageMotion(content, view, ready)
+let viewportQuery: MediaQueryList | undefined
+const updateViewport = () => { isMobile.value = viewportQuery?.matches ?? false; if (!isMobile.value) mobileNav.value = false }
+let navigationTrigger: HTMLElement | null = null
+watch(mobileNav, async open => {
+  if (open) {
+    navigationTrigger = document.activeElement as HTMLElement
+    document.body.style.overflow = 'hidden'
+    await nextTick()
+    sidebar.value?.querySelector<HTMLElement>('.main-nav button')?.focus()
+  } else {
+    document.body.style.overflow = modal.value ? 'hidden' : ''
+    await nextTick()
+    if (!modal.value && navigationTrigger?.isConnected) navigationTrigger.focus()
+  }
+})
 function go(next: string) { router.replace({ query: next === 'overview' ? {} : { view: next } }); mobileNav.value = false }
 const modal = ref<'upload' | 'course' | 'plan' | 'note' | 'search' | 'help' | 'delete' | null>(null)
+watch(modal, value => { if (value) mobileNav.value = false })
 const selectedFiles = ref<File[]>([])
 const consent = ref(false)
 const dragging = ref(false)
@@ -92,7 +115,16 @@ function focusToggle() {
   focusOwner = courseId.value; focusEnd = Date.now() + focusSeconds.value * 1000; focusActive.value = true
 }
 function resetFocus() { focusActive.value = false; focusSeconds.value = 1500 }
-function globalKeys(event: KeyboardEvent) { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); modal.value = 'search' } }
+function globalKeys(event: KeyboardEvent) {
+  if (event.key === 'Escape' && mobileNav.value) { mobileNav.value = false; return }
+  if (event.key === 'Tab' && mobileNav.value && sidebar.value) {
+    const items = Array.from(sidebar.value.querySelectorAll<HTMLElement>('a[href],button:not(:disabled),select:not(:disabled)')).filter(item => item.getClientRects().length)
+    const first = items[0]; const last = items[items.length - 1]
+    if (event.shiftKey && document.activeElement === first) { last?.focus(); event.preventDefault() }
+    else if (!event.shiftKey && document.activeElement === last) { first?.focus(); event.preventDefault() }
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); modal.value = 'search' }
+}
 watch(courseId, () => { agent.stop(); agent.clear(); selectedDate.value = today(); searchQuery.value = '' })
 watch(() => route.query.view, () => { searchQuery.value = '' })
 watch(() => messages.value.map(m => m.text).join(''), async () => {
@@ -100,33 +132,37 @@ watch(() => messages.value.map(m => m.text).join(''), async () => {
   if (nearBottom) { await nextTick(); chatScroll.value?.scrollTo({ top: chatScroll.value.scrollHeight, behavior: 'smooth' }) }
 })
 onMounted(async () => {
+  viewportQuery = window.matchMedia('(max-width: 760px)'); updateViewport(); viewportQuery.addEventListener('change', updateViewport)
   await store.initialize(); document.addEventListener('keydown', globalKeys)
   focusInterval = setInterval(() => { if (!focusActive.value) return; focusSeconds.value = Math.max(0, Math.ceil((focusEnd - Date.now()) / 1000)); if (!focusSeconds.value) { focusActive.value = false; focusSeconds.value = 1500; store.recordFocus(25, focusOwner) } }, 500)
 })
-onBeforeUnmount(() => { document.removeEventListener('keydown', globalKeys); clearInterval(focusInterval) })
+onBeforeUnmount(() => { document.removeEventListener('keydown', globalKeys); viewportQuery?.removeEventListener('change', updateViewport); clearInterval(focusInterval); document.body.style.overflow = '' })
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'nav-collapsed': sidebarCollapsed, 'nav-animated': sidebarTouched }">
+    <a href="#main-content" class="skip-link" @click="content?.focus()">跳到主要内容</a>
     <div v-if="mobileNav" class="sidebar-scrim" @click="mobileNav = false" />
-    <aside class="sidebar" :class="{ open: mobileNav }">
+    <aside id="app-sidebar" ref="sidebar" class="sidebar" :class="{ open: mobileNav }" :inert="sidebarHidden" :aria-hidden="sidebarHidden" :role="isMobile && mobileNav ? 'dialog' : undefined" :aria-modal="isMobile && mobileNav ? true : undefined" aria-label="工作台导航">
       <a href="/" class="brand" @click.prevent="go('overview')"><span class="brand-mark"><Icon name="BookOpen" :size="23" /><i /></span><span class="brand-word">知循<span>LearnLoop</span></span></a>
       <div class="space-selector"><span class="space-avatar"><Icon name="GraduationCap" :size="19" /></span><div><small>个人学习空间</small><select :value="courseId" aria-label="切换学习空间" :disabled="running || busy" @change="store.switchCourse(($event.target as HTMLSelectElement).value)"><option v-for="item in courses" :key="item.id" :value="item.id">{{ item.name }}</option></select></div><button class="space-add" title="创建学习空间" aria-label="创建学习空间" :disabled="running || busy" @click="modal = 'course'"><Icon name="Plus" :size="16" /></button></div>
       <div class="nav-caption">我的工作台</div>
-      <nav class="main-nav" aria-label="主导航"><button v-for="item in nav" :key="item.id" :class="{ active: view === item.id }" :aria-current="view === item.id ? 'page' : undefined" @click="go(item.id)"><Icon :name="item.icon" :size="19" /><span>{{ item.label }}</span><span v-if="item.id === 'workspace'" class="ai-nav-tag">AI</span><span v-if="item.id === 'materials' && materials.length" class="nav-count">{{ materials.length }}</span></button></nav>
+      <nav class="main-nav" aria-label="主导航"><button v-for="item in nav" :key="item.id" :class="{ active: view === item.id }" :aria-label="item.label" :aria-current="view === item.id ? 'page' : undefined" @click="go(item.id)"><Icon :name="item.icon" :size="19" /><span>{{ item.label }}</span><span v-if="item.id === 'workspace'" class="ai-nav-tag">AI</span><span v-if="item.id === 'materials' && materials.length" class="nav-count">{{ materials.length }}</span></button></nav>
       <div class="sidebar-bottom"><div class="sidebar-message"><span class="small-leaf"><Icon name="Leaf" :size="19" /></span><strong>学习，从自己的资料开始</strong><p>上传、理解、回顾。<br>让每一份投入都有回响。</p><button @click="modal = 'upload'">添加学习资料 <Icon name="Plus" :size="15" /></button></div><button class="sidebar-settings" :class="{ selected: view === 'settings' }" @click="go('settings')"><Icon name="Settings2" :size="18" />设置与数据</button><div class="profile"><div class="profile-avatar">我</div><div><strong>我的学习旅程</strong><small>个人工作空间</small></div><span class="online-dot" title="本地存储已启用" /></div></div>
     </aside>
 
-    <div class="main-shell">
-      <header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" aria-label="打开导航" @click="mobileNav = true"><Icon name="Menu" /></button><span>工作台</span><Icon name="ChevronRight" :size="13" /><strong>{{ viewLabel }}</strong></div><div class="topbar-right"><button class="search-trigger" @click="modal = 'search'"><Icon name="Search" :size="16" /><span>搜索你的资料</span><kbd>Ctrl K</kbd></button><span class="header-divider" /><span class="local-status"><i />本地空间</span><button class="icon-button" aria-label="使用帮助" @click="modal = 'help'"><Icon name="CircleHelp" :size="20" /></button><div class="top-avatar">我</div></div></header>
+    <div class="main-shell" :inert="isMobile && mobileNav">
+      <header class="topbar"><div class="breadcrumb"><button class="icon-button sidebar-toggle" :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" :aria-expanded="!sidebarCollapsed" aria-controls="app-sidebar" @click="sidebarTouched = true; sidebarCollapsed = !sidebarCollapsed"><Icon :name="sidebarCollapsed ? 'PanelLeftOpen' : 'PanelLeftClose'" :size="19" /></button><button class="icon-button mobile-menu" aria-label="打开导航" :aria-expanded="mobileNav" aria-controls="app-sidebar" @click="mobileNav = true"><Icon name="Menu" /></button><span>工作台</span><Icon name="ChevronRight" :size="13" /><strong>{{ viewLabel }}</strong></div><div class="topbar-right"><button class="search-trigger" @click="modal = 'search'"><Icon name="Search" :size="16" /><span>搜索你的资料</span><kbd>Ctrl K</kbd></button><span class="header-divider" /><span class="local-status"><i />本地空间</span><button class="icon-button" aria-label="使用帮助" @click="modal = 'help'"><Icon name="CircleHelp" :size="20" /></button><div class="top-avatar">我</div></div></header>
 
-      <main class="main-content" :class="{ 'workspace-content': view === 'workspace' }">
+      <main id="main-content" ref="content" class="main-content" :class="{ 'workspace-content': view === 'workspace' }" tabindex="-1" :aria-label="viewLabel" :aria-busy="!ready || busy">
         <div v-if="error" class="error-banner" role="alert"><Icon name="AlertCircle" :size="18" /><span>{{ error }}</span><button class="icon-button" aria-label="关闭错误提示" @click="error = ''"><Icon name="X" :size="16" /></button></div>
         <div v-if="busy" class="processing-banner" role="status"><Icon name="LoaderCircle" :size="17" class="spin" />{{ status }}</div>
+        <div v-if="!ready" class="app-loading" role="status"><span class="loading-label"><Icon name="LoaderCircle" class="spin" :size="17" />正在打开你的学习空间</span><div class="skeleton skeleton-title" /><div class="skeleton skeleton-line" /><div class="skeleton skeleton-hero" /><div class="skeleton-grid"><span v-for="n in 4" :key="n" class="skeleton" /></div></div>
+        <Transition name="page" mode="out-in" @after-enter="refreshMotion"><div v-if="ready" :key="view" :data-view="view" class="view-scene" :class="{ 'is-workspace': view === 'workspace' }">
         <template v-if="view === 'overview'">
-          <div class="page-heading"><div><div class="eyebrow"><span />YOUR PERSONAL LEARNING SPACE</div><h1>今天，也向前一小步 <span class="greeting-spark">✦</span></h1><p>不必一次学会所有。让每一份资料，成为你的下一步。</p></div><span class="date-display"><Icon name="CalendarDays" :size="17" />{{ dateLabel }}</span></div>
+          <div class="page-heading"><div><div class="eyebrow"><span />YOUR PERSONAL LEARNING SPACE</div><h1>今天，也向前一小步 <span class="greeting-spark" aria-hidden="true">✦</span></h1><p>不必一次学会所有。让每一份资料，成为你的下一步。</p></div><span class="date-display"><Icon name="CalendarDays" :size="17" />{{ dateLabel }}</span></div>
 
-          <div class="dashboard-top"><section class="hero-card"><div class="hero-copy"><span class="hero-tag"><span class="tiny-star">✧</span> 由你的资料驱动的 AI 学习</span><h2>让学习有方向，<br>让成长<span>有迹可循。</span></h2><p>带上你的课程资料，和 AI 一起理解、规划与回顾。<br>从一个小目标，开始今天的学习。</p><div class="hero-actions"><button class="button dark" @click="modal = 'upload'"><Icon name="Plus" :size="17" />上传我的资料<Icon name="ArrowUpRight" :size="16" /></button><button class="hero-link" @click="modal = 'help'">了解学习流程<Icon name="ArrowRight" :size="16" /></button></div><div class="hero-footnote"><Icon name="ShieldCheck" :size="13" /> 资料由你提供，学习节奏由你掌握</div></div><div class="hero-art" aria-hidden="true"><div class="orbit orbit-one" /><div class="orbit orbit-two" /><div class="art-dot dot-one" /><div class="art-dot dot-two" /><div class="art-card art-back"><span /><span /><span /></div><div class="art-card art-front"><div class="art-book"><Icon name="BookOpen" :size="36" /></div><div class="art-line long" /><div class="art-line medium" /><div class="art-line short" /><div class="art-footer"><i /><i /><i /><b>AI</b></div></div><span class="floating-spark spark-one">✦</span><span class="floating-spark spark-two">✧</span><div class="art-badge"><Icon name="Check" :size="13" /> 每一步，都算数</div></div></section>
+          <div class="dashboard-top"><section class="hero-card"><div class="hero-copy"><span class="hero-tag"><span class="tiny-star">✧</span> 由你的资料驱动的 AI 学习</span><h2>把资料，<br>变成<span>真正的理解。</span></h2><p>带上你的课程资料，和 AI 一起理解、规划与回顾。<br>从一个小目标，开始今天的学习。</p><div class="hero-actions"><button class="button dark" @click="modal = 'upload'"><Icon name="Plus" :size="17" />上传我的资料<Icon name="ArrowUpRight" :size="16" /></button><button class="hero-link" @click="modal = 'help'">了解学习流程<Icon name="ArrowRight" :size="16" /></button></div><div class="hero-footnote"><Icon name="ShieldCheck" :size="13" /> 资料由你提供，学习节奏由你掌握</div></div><div class="hero-art" aria-hidden="true"><div class="orbit orbit-one" /><div class="orbit orbit-two" /><div class="art-dot dot-one" /><div class="art-dot dot-two" /><div class="art-card art-back"><span /><span /><span /></div><div class="art-card art-front"><div class="art-book"><Icon name="BookOpen" :size="36" /></div><div class="art-line long" /><div class="art-line medium" /><div class="art-line short" /><div class="art-footer"><i /><i /><i /><b>AI</b></div></div><span class="floating-spark spark-one">✦</span><span class="floating-spark spark-two">✧</span><div class="art-badge"><Icon name="Check" :size="13" /> 每一步，都算数</div></div></section>
           <section class="focus-card"><div class="card-topline"><span><Icon name="Timer" :size="17" />此刻，专注一下</span><span class="quiet-tag">FOCUS</span></div><div class="focus-ring" :style="{ '--progress': `${(1500 - focusSeconds) / 1500 * 360}deg` }"><div><span class="focus-time">{{ focusTime }}</span><small>{{ focusActive ? '只专注眼前这一件事' : '给自己一段安静的时间' }}</small></div></div><div class="focus-actions"><button class="button focus-button" @click="focusToggle"><Icon :name="focusActive ? 'Pause' : 'Play'" :size="15" />{{ focusActive ? '暂停专注' : focusSeconds < 1500 ? '继续专注' : '开始专注' }}</button><button class="icon-button" aria-label="重置专注计时" @click="resetFocus"><Icon name="RotateCcw" :size="17" /></button></div><p>25 分钟，和更好的自己靠近一点</p></section></div>
 
           <div class="stats-grid"><section v-for="stat in stats" :key="stat.label" class="stat-card"><div class="stat-title">{{ stat.label }}<span class="stat-icon" :class="stat.color"><Icon :name="stat.icon" :size="18" /></span></div><div class="stat-number">{{ stat.value }}<small>{{ stat.unit }}</small></div><p>{{ stat.detail }}</p></section></div>
@@ -165,6 +201,7 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', globalKeys); cle
         <template v-else-if="view === 'settings'">
           <div class="page-heading"><div><div class="eyebrow">A SPACE YOU CAN TRUST</div><h1>设置与数据</h1><p>了解能力边界，也掌握自己的学习数据。</p></div></div><ModelConnection :config="ai" @refresh="ai = $event" /><section class="panel settings-panel"><div class="section-title"><h2><Icon name="Database" :size="19" />本地数据</h2></div><div class="setting-row"><div><strong>导出当前空间的学习记录</strong><p>包括资料元数据、计划、笔记与反馈，不含资料全文和向量。</p></div><button class="button secondary" @click="exportData"><Icon name="Download" :size="15" />导出记录</button></div><div class="privacy-note"><Icon name="ShieldCheck" :size="22" /><div><h3>关于你的资料</h3><p>首版保存解析文本与索引，原文件请自行备份。数据仅在当前浏览器，清理网站数据会丢失记录。配置云端模型后，语义索引会发送资料文本，答疑会发送相关片段与必要学习状态。首次上传前会提示确认。</p></div></div></section><section class="panel settings-panel"><div class="section-title"><h2>关于知循</h2><span class="quiet-tag">VERSION 0.1</span></div><p>面向大学生的个人资料驱动学习工作台。平台不预置课程、习题或教学素材。AI 用于学习辅助，结果需要结合原文核实。</p><div class="about-tags"><span>Vue 3 + Nuxt</span><span>本地资料管理</span><span>RAG + 工具调用</span><span>流式交互</span></div></section>
         </template>
+        </div></Transition>
       </main>
     </div>
 

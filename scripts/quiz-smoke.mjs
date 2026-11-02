@@ -4,16 +4,19 @@ await mkdir('artifacts',{recursive:true})
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true})
 const errors=[]
 const context=await browser.newContext({viewport:{width:1440,height:1050}})
+// Keep workflow regression independent of external font availability.
+await context.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//,route=>route.abort())
 const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message))
 let invalid=false;let delay=false
 try{
-  await page.goto('http://127.0.0.1:3000/?view=quiz',{waitUntil:'networkidle'})
+  await page.goto('http://127.0.0.1:3000/?view=quiz',{waitUntil:'domcontentloaded'})
   await expect(page.getByRole('heading',{name:/智慧出题/})).toBeVisible()
   await expect(page.getByRole('button',{name:'生成我的练习',exact:true})).toBeDisabled()
   await page.screenshot({path:'artifacts/quiz-empty-desktop.png',fullPage:true})
   await context.route('**/api/ai/status',r=>r.fulfill({json:{configured:true,model:'TEST_PROTOCOL_ONLY',embeddingModel:'TEST_PROTOCOL_ONLY'}}))
   await context.route('**/api/ai/embeddings',r=>r.fulfill({json:{embeddings:r.request().postDataJSON().texts.map(()=>[1,0,0])}}))
-  await page.reload({waitUntil:'networkidle'})
+  await page.reload({waitUntil:'domcontentloaded'})
+  await expect(page.locator('.model-state')).toContainText('模型已配置')
   await page.getByRole('button',{name:/我的资料/}).click()
   await page.getByRole('button',{name:'上传资料',exact:true}).click()
   await page.locator('input[type=file]').setInputFiles({name:'协议验证.txt',mimeType:'text/plain',buffer:Buffer.from('流程记录的唯一状态是 LOCAL_READY，此标记仅用于软件验证，不属于教学素材。')})
@@ -36,7 +39,7 @@ try{
   await page.locator('.quiz-options input').nth(1).check()
   await page.getByRole('button',{name:'下一题',exact:true}).click()
   await page.getByRole('textbox',{name:'简答题作答'}).fill('流程状态占位作答')
-  await page.reload({waitUntil:'networkidle'})
+  await page.reload({waitUntil:'domcontentloaded'})
   await page.locator('.quiz-history-open').first().click()
   await expect(page.locator('.quiz-options input').nth(1)).toBeChecked()
   await page.getByRole('button',{name:'下一题',exact:true}).click()
@@ -73,5 +76,5 @@ try{
   await page.getByRole('button',{name:'智慧出题',exact:true}).click()
   await expect(page.locator('.quiz-history-row')).toHaveCount(0)
   if(errors.length)throw new Error(errors.join('; '))
-  console.log('PASS: 无密钥空态；协议模拟下完成生成、隐藏答案、作答持久化、反馈、异议、关联回顾、无效来源拒收、取消、删除资料级联和手机布局。未验证真实模型质量。')
+  console.log('PASS: 空资料状态；协议模拟下完成生成、隐藏答案、作答持久化、反馈、异议、关联回顾、无效来源拒收、取消、删除资料级联和手机布局。未验证真实模型质量。')
 }finally{await context.close();await browser.close()}

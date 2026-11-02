@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 // Isolated protocol server; no provider credentials or teaching content are used.
 let toolFailure = 0
 let embeddingFailure = 0
+let invalidEvidence = false
 const calls = []
 const upstream=createServer(async(req,res)=>{
   let text='';for await(const chunk of req)text+=chunk
@@ -25,8 +26,9 @@ const upstream=createServer(async(req,res)=>{
   if(tool==='checkConnection')output={ready:true}
   else {
     const data=JSON.parse(body.messages.at(-1).content)
-    const evidence=[{chunkId:data.sources[0].id,quote:'流程记录的唯一状态是 LOCAL_READY'}]
-    output=tool==='submitQuiz'?{status:'ready',note:'仅验证协议',questions:[{kind:'single',stem:'请选择流程记录中出现的状态标记',options:['LOCAL_READY','LOCAL_WAIT','LOCAL_STOP','LOCAL_SKIP'],answer:'A',explanation:'对照流程中的状态文本进行核对。',evidence}]}:{reviews:[{questionId:data.responses[0].question.id,verdict:'partial',feedback:'仅用于协议响应与数据结构验证。',evidence}]}
+    if(tool==='submitQuiz' && body.tools[0].function.parameters.properties.questions.maxItems!==data.settings.count){fail(400);return}
+    const evidenceIds=invalidEvidence?['S999-E1']:[data.sources[0].evidenceCatalog[0].id]
+    output=tool==='submitQuiz'?{status:'ready',note:'仅验证协议',questions:[{kind:'single',stem:'请选择流程记录中出现的状态标记',options:['LOCAL_READY','LOCAL_WAIT','LOCAL_STOP','LOCAL_SKIP'],answer:'A',explanation:'对照流程中的状态文本进行核对。',evidenceIds}]}:{reviews:[{questionId:data.responses[0].question.id,verdict:'partial',feedback:'仅用于协议响应与数据结构验证。',evidenceIds}]}
   }
   res.writeHead(200,{'Content-Type':'text/event-stream'})
   const chunk=(delta,finish_reason=null)=>`data: ${JSON.stringify({id:'protocol-check',object:'chat.completion.chunk',created:1,model:'protocol-model',choices:[{index:0,delta,finish_reason}]})}\n\n`
@@ -48,8 +50,16 @@ try{
   const call=async body=>{const response=await fetch('http://127.0.0.1:3197/api/ai/quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});const text=await response.text();if(!response.ok)throw new Error('Route status: '+response.status);const events=text.split('\n\n').filter(f=>f.startsWith('data: ')).map(f=>JSON.parse(f.slice(6)));if(events.some(e=>e.type==='error') || !events.some(e=>e.type==='done'))throw new Error('Structured stream failed: '+JSON.stringify(events));if(!events.some(e=>e.type==='progress'&&e.received>0))throw new Error('Missing real tool-input progress');return events.find(e=>e.type==='result').output}
   const generated=await call({mode:'generate',settings,sources})
   if(generated.questions.length!==1)throw new Error('Generation output missing')
+  assert.equal(generated.questions[0].evidence[0].chunkId,'chunk-test')
+  assert.equal(generated.questions[0].evidence[0].quote,sources[0].text)
   const reviewed=await call({mode:'review',settings,sources,responses:[{question:{...generated.questions[0],id:'q-test',kind:'short',options:[]},answer:'协议测试作答'}]})
   if(reviewed.reviews[0].questionId!=='q-test')throw new Error('Review output missing')
+  invalidEvidence=true
+  const rejectedResponse=await fetch('http://127.0.0.1:3197/api/ai/quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'generate',settings,sources})})
+  const rejectedEvents=(await rejectedResponse.text()).split('\n\n').filter(frame=>frame.startsWith('data: ')).map(frame=>JSON.parse(frame.slice(6)))
+  assert.ok(rejectedEvents.some(event=>event.type==='error'&&event.message.includes('不存在的原文依据编号')))
+  assert.ok(!rejectedEvents.some(event=>event.type==='result'||event.type==='done'))
+  invalidEvidence=false
   const post=async path=>{const response=await fetch('http://127.0.0.1:3197'+path,{method:'POST',signal:AbortSignal.timeout(40000)});return {status:response.status,data:await response.json()}}
   const connected=await post('/api/ai/check')
   assert.equal(connected.status,200);assert.equal(connected.data.results.length,2)

@@ -23,14 +23,23 @@ const normalize = (text: string) => text.replace(/\s+/g,'').toLowerCase()
 export function validateEvidence(evidence: z.infer<typeof evidenceSchema>[], sources: QuizSource[]) {
   return evidence.length > 0 && evidence.every(e => { const source = sources.find(s => s.id === e.chunkId); return source && source.text.replace(/\s+/g,'').includes(e.quote.replace(/\s+/g,'')) })
 }
+function evidenceFailure(evidence: z.infer<typeof evidenceSchema>[], sources: QuizSource[]) {
+  for (let index = 0; index < evidence.length; index++) {
+    const item = evidence[index]!
+    const source = sources.find(candidate => candidate.id === item.chunkId)
+    if (!source) return `第 ${index + 1} 处原文依据的来源片段不存在`
+    if (!source.text.replace(/\s+/g, '').includes(item.quote.replace(/\s+/g, ''))) return `第 ${index + 1} 处原文依据与《${source.name}》不一致`
+  }
+  return '缺少可核对的原文依据'
+}
 export function validateQuiz(raw: unknown, settings: QuizSettings, sources: QuizSource[]) {
   const result = quizOutputSchema.parse(raw)
   if (result.status === 'insufficient') throw new Error(result.note || '所选资料不足以支持出题，请扩大资料范围或调整目标')
-  if (result.questions.length !== settings.count) throw new Error('题目数量未通过校验，请重试或减少题量')
+  if (result.questions.length !== settings.count) throw new Error(`题目数量不符合设置：需要 ${settings.count} 题，模型返回 ${result.questions.length} 题，未保存，请重试。`)
   const stems = new Set<string>()
-  for (const q of result.questions) {
+  for (const [index, q] of result.questions.entries()) {
     if (settings.kind !== 'mixed' && q.kind !== settings.kind) throw new Error('题型与设置不符，请重新生成')
-    if (!validateEvidence(q.evidence,sources)) throw new Error('部分题目缺少可核对的原文依据，已阻止保存，请重试')
+    if (!validateEvidence(q.evidence,sources)) throw new Error(`第 ${index + 1} 题的${evidenceFailure(q.evidence,sources)}，已阻止保存，请重新生成。`)
     if (stems.has(normalize(q.stem))) throw new Error('生成了重复题目，请重新生成')
     stems.add(normalize(q.stem))
     if (q.kind === 'single' && (q.options.length !== 4 || new Set(q.options.map(normalize)).size !== 4 || !/^[A-D]$/.test(q.answer))) throw new Error('选项或参考答案格式错误，请重试')

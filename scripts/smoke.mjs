@@ -6,6 +6,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 const errors = []
 const checks = []
 const context = await browser.newContext({ viewport: { width: 1440, height: 1080 }, acceptDownloads: true })
+await context.route('**/api/ai/status', route => route.fulfill({ json: { configured: false, model: '', embeddingModel: '' } }))
 const page = await context.newPage()
 page.on('pageerror', error => errors.push(error.message))
 try {

@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 await mkdir('artifacts',{recursive:true})
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true})
 const context=await browser.newContext({viewport:{width:1440,height:1000}})
+await context.route('**/api/ai/status',route=>route.fulfill({json:{configured:false,model:'',embeddingModel:''}}))
 const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
 try {
   await page.goto('http://127.0.0.1:3000/?view=materials',{waitUntil:'networkidle'})

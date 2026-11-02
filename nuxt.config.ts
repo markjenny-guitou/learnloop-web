@@ -2,7 +2,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-10-30',
   ssr: false,
   devtools: { enabled: false },
-  css: ['~/assets/main.css', '~/assets/adaptive.css', '~/assets/quiz.css'],
+  css: ['~/assets/main.css', '~/assets/adaptive.css', '~/assets/quiz.css', '~/assets/design-system.css', '~/assets/interaction.css'],
   app: {
     head: {
       title: '知循 LearnLoop · 让学习有迹可循',

@@ -1,0 +1,107 @@
+/* Finite, event-driven motion; no background animation loops. */
+:root { --ease-settle: cubic-bezier(.2, .8, .2, 1); }
+
+.button, .icon-button, .hero-link, .round-arrow, .send-button {
+  transition: transform 180ms var(--ease-settle), background-color 180ms ease,
+    border-color 180ms ease, color 180ms ease, box-shadow 220ms ease;
+}
+.button > svg, .hero-link > svg, .round-arrow > svg, .main-nav > button > svg,
+.upload-dropzone > svg, .large-empty-icon > svg {
+  transition: transform 280ms var(--ease-settle), color 180ms ease;
+}
+.button.dark { position: relative; overflow: hidden; isolation: isolate; }
+.button.dark::after {
+  content: ''; pointer-events: none; position: absolute; inset: 0 auto 0 0;
+  width: 40%; background: linear-gradient(90deg, transparent, #ffffff18, transparent);
+  transform: translateX(-180%) skewX(-20deg);
+}
+.main-nav > button { position: relative; transition: background-color 220ms ease, color 180ms ease; }
+.main-nav > button::before {
+  content: ''; position: absolute; left: 4px; top: calc(50% - 7px); width: 2px; height: 14px;
+  border-radius: 3px; background: var(--accent); opacity: 0; transform: scaleY(.3);
+  transition: opacity 220ms ease, transform 300ms var(--ease-settle);
+}
+.main-nav > button.active::before { opacity: 1; transform: scaleY(1); }
+.main-nav > button.active > svg { animation: iconSettle 360ms var(--ease-settle); }
+.composer, .inline-search, .upload-dropzone, .material-drop-mini {
+  transition: border-color 250ms ease, background-color 250ms ease, box-shadow 300ms ease;
+}
+.form-input, .draft-task input {
+  transition: border-color 220ms ease, box-shadow 280ms ease, background-color 220ms ease;
+}
+.form-input:focus, .draft-task input:focus, .inline-search:focus-within {
+  border-color: #91a697; box-shadow: 0 0 0 3px #4565520c;
+}
+.upload-dropzone.dragging { border-color: var(--accent); box-shadow: inset 0 0 0 3px #4565520b; }
+.file-table-row, .task-row, .recent-file, .context-file, .quiz-history-row {
+  transition: background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+.file-table-row:focus-within, .task-row:focus-within { background: #f7faf8; }
+.source-chips button, .quiz-source-links > button, .quiz-options > label,
+.quiz-documents > label, .feedback-options button, .filter-tabs button, .week-strip button {
+  transition: background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease, transform 180ms var(--ease-settle);
+}
+.task-check.checked > svg { animation: checkSettle 320ms var(--ease-settle); }
+.stats-grid > .stat-card, .welcome-actions > button, .file-table-row,
+.notes-grid > .note-card, .event-row, .draft-task, .quiz-value-grid > div {
+  animation: itemArrive 460ms var(--ease-settle) backwards;
+}
+:is(.stats-grid, .welcome-actions, .notes-grid, .quiz-value-grid) > :nth-child(2),
+.file-table-row:nth-child(3), .event-row:nth-child(2), .draft-task:nth-of-type(2) { animation-delay: 45ms; }
+:is(.stats-grid, .welcome-actions, .notes-grid, .quiz-value-grid) > :nth-child(3),
+.file-table-row:nth-child(4), .event-row:nth-child(3), .draft-task:nth-of-type(3) { animation-delay: 90ms; }
+:is(.stats-grid, .welcome-actions, .notes-grid, .quiz-value-grid) > :nth-child(4),
+.file-table-row:nth-child(5), .event-row:nth-child(4), .draft-task:nth-of-type(4) { animation-delay: 135ms; }
+.file-table-row:nth-child(n+9), .notes-grid > .note-card:nth-child(n+9),
+.event-row:nth-child(n+9), .draft-task:nth-of-type(n+9) { animation: none; }
+.message, .trace-item { animation: responseArrive 320ms var(--ease-settle) backwards; }
+.quiz-question { animation: responseArrive 380ms var(--ease-settle) backwards; }
+.modal-body {
+  animation: responseArrive 360ms 70ms var(--ease-settle) backwards;
+}
+.toast-enter-active { transition: opacity 220ms ease, translate 300ms var(--ease-settle); }
+.toast-leave-active { transition: opacity 180ms ease, translate 180ms ease; }
+.toast-enter-from, .toast-leave-to { opacity: 0; translate: 0 10px; margin-bottom: 0; }
+.reader-chunk.highlighted { animation: sourceLocate 1000ms ease-out; }
+
+@media (hover: hover) and (pointer: fine) {
+  .stat-card, .note-card, .focus-card, .assistant-nudge, .welcome-actions > button {
+    transition: translate 300ms var(--ease-settle), border-color 250ms ease, box-shadow 300ms ease;
+  }
+  .stat-card:hover, .note-card:hover, .focus-card:hover, .assistant-nudge:hover {
+    translate: 0 -3px; border-color: #d4dfd7; box-shadow: 0 9px 24px #253d2d08;
+  }
+  .button.dark:hover::after { animation: buttonGlint 650ms ease-out; }
+  .button:not(:disabled):hover > svg:last-child:not(:first-child), .hero-link:hover > svg,
+  .round-arrow:hover > svg { transform: translateX(3px); }
+  .hero-actions .button:hover > svg:first-child { transform: rotate(90deg); }
+  .main-nav > button:not(.active):hover > svg { transform: translateX(2px); }
+  .send-button:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 4px 10px #00000014; }
+  .send-button:not(:disabled):active { transform: scale(.94); }
+  .source-chips button:hover, .quiz-source-links > button:hover {
+    border-color: var(--accent-line); background: var(--accent-soft); transform: translateY(-1px);
+  }
+  .quiz-options > label:not(.correct):not(.incorrect):hover { border-color: #a4b5aa; }
+  .file-table-row:hover, .task-row:hover { background: #f8faf9; }
+  .upload-dropzone:hover > svg { transform: translateY(-4px); }
+  .hero-art .art-front, .hero-art .art-back, .hero-art .art-badge, .hero-art .orbit {
+    transition: translate 600ms var(--ease-settle), rotate 600ms var(--ease-settle), scale 600ms var(--ease-settle);
+  }
+  .hero-card:hover .art-front { translate: 0 -6px; rotate: -2deg; }
+  .hero-card:hover .art-back { translate: 3px 2px; rotate: 3deg; }
+  .hero-card:hover .art-badge { translate: 0 -3px; }
+  .hero-card:hover .orbit { scale: 1.025; }
+}
+@keyframes itemArrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes responseArrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes iconSettle { 0% { transform: scale(.85); } 65% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes checkSettle { 0% { opacity: 0; transform: scale(.5) rotate(-18deg); } 65% { transform: scale(1.12); } 100% { opacity: 1; transform: none; } }
+@keyframes buttonGlint { from { transform: translateX(-180%) skewX(-20deg); } to { transform: translateX(360%) skewX(-20deg); } }
+@keyframes sourceLocate { from { box-shadow: inset 3px 0 var(--accent), 0 0 0 3px #45655214; } to { box-shadow: inset 0 0 transparent, 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+  .stat-card:hover, .note-card:hover, .focus-card:hover, .assistant-nudge:hover,
+  .hero-card:hover .art-front, .hero-card:hover .art-back, .hero-card:hover .art-badge { translate: none; rotate: none; }
+  .hero-card:hover .orbit { scale: none; }
+  .toast-enter-from, .toast-leave-to { translate: none; }
+}

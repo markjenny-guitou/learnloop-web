@@ -47,5 +47,22 @@ onBeforeUnmount(() => abort?.abort())
 </template>
 
 <style scoped>
-.model-id{overflow-wrap:anywhere;text-align:right;max-width:75%}.connection-actions{display:flex;align-items:center;gap:16px;margin:20px 0 8px}.connection-actions>p,.connection-result p{font-size:12px;line-height:1.8;color:var(--muted)}.connection-pending,.connection-error{margin-top:16px;padding:12px 14px;border-radius:8px;font-size:12px;line-height:1.8}.connection-pending{background:#f0f5ea}.connection-error{background:#fff2ec;color:#9b4f35}.connection-results{margin-top:18px;padding:16px;background:#f5f8f0;border-radius:10px}.connection-result{display:flex;gap:10px;color:#47683f;padding:8px 0;align-items:flex-start}.connection-result>svg{margin-top:3px}.connection-result strong{font-size:12px}.connection-result.failed{color:#9b4f35}.connection-results>small{display:block;font-size:11px;line-height:1.8;color:var(--muted);margin-top:10px}@media(max-width:600px){.connection-actions{align-items:flex-start;flex-direction:column;gap:10px}.model-id{max-width:100%;text-align:left}.connection-results{padding:12px}.connection-actions>p{font-size:11px}}
+
+.model-id{overflow-wrap:anywhere;text-align:right;max-width:75%}
+.connection-actions{display:flex;align-items:center;gap:16px;margin:20px 0 8px}
+.connection-actions>p,.connection-result p{font-size:14px;line-height:1.8;color:var(--muted)}
+.connection-pending,.connection-error{margin-top:16px;padding:12px 14px;border-radius:8px;font-size:14px;line-height:1.8}
+.connection-pending{background:#f7f7f7}
+.connection-error{background:#fff2ec;color:#9b4f35}
+.connection-results{margin-top:18px;padding:16px;background:#f7f7f7;border-radius:10px}
+.connection-result{display:flex;gap:10px;color:#262626;padding:8px 0;align-items:flex-start}
+.connection-result>svg{margin-top:3px}
+.connection-result strong{font-size:14px}
+.connection-result.failed{color:#9b4f35}
+.connection-results>small{display:block;font-size:14px;line-height:1.8;color:var(--muted);margin-top:10px}
+@media(max-width:600px){.connection-actions{align-items:flex-start;flex-direction:column;gap:10px}
+.model-id{max-width:100%;text-align:left}
+.connection-results{padding:12px}
+.connection-actions>p{font-size:14px}}
+
 </style>
