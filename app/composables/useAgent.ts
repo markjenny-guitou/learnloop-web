@@ -4,6 +4,7 @@ import { toolSchemas } from '../../shared/ai-tools'
 import type { LearningStore } from './useLearning'
 import { db } from '../lib/database'
 import { weakDocuments } from '../../shared/quiz'
+import { searchMaterials } from '../lib/retrieval'
 
 type ToolCall = { id: string; name: keyof typeof toolSchemas; input: Record<string, unknown>; output: string }
 export function useAgent(store: LearningStore) {
@@ -13,14 +14,9 @@ export function useAgent(store: LearningStore) {
   function stop() { abort?.abort() }
   async function search(query: string, signal?: AbortSignal) {
     const chunks = await store.getChunks()
-    let vector: number[] | undefined
-    if (store.ai.value.configured && chunks.some(c => c.embeddingModel === store.ai.value.embeddingModel)) {
-      try {
-        const result = await $fetch<{ embeddings: number[][] }>('/api/ai/embeddings', { method: 'POST', body: { texts: [query] }, signal })
-        vector = result.embeddings[0]
-      } catch { if (signal?.aborted) throw new DOMException('Aborted', 'AbortError') }
-    }
-    return retrieve(chunks, query, vector, store.ai.value.embeddingModel)
+    const report = await searchMaterials(chunks, query, store.ai.value, { signal, rerank: Boolean(store.ai.value.rerankModel) })
+    let used=0
+    return report.results.map(r => r.chunk).filter(c=>{if(used+c.text.length>10000)return false;used+=c.text.length;return true})
   }
   async function run(input: string) {
     if (running.value || !input.trim()) return
@@ -45,6 +41,7 @@ export function useAgent(store: LearningStore) {
       }
       const state = { date: today(), course: store.course.value?.name, goal: store.goal.value, dailyMinutes: store.dailyMinutes.value, planDays: store.planDays.value, materials: store.materials.value.map(m => ({ id: m.id, name: m.name })), tasks: store.tasks.value.slice(0, 30), feedback: store.events.value.slice(0, 10) }
       const steps: ToolCall[][] = []
+      const observedSessions = new Set<string>()
       const history = messages.value.filter(m => m.id !== message.id && m.status === 'done').slice(-12).map(m => ({ role: m.role, content: m.text.slice(0, 12000) }))
       for (let round = 0; round < 4; round++) {
         if (signal.aborted || store.courseId.value !== courseId) throw new DOMException('Aborted', 'AbortError')
@@ -94,10 +91,19 @@ export function useAgent(store: LearningStore) {
             call.output = JSON.stringify(found.map(c => ({ id: c.id, documentId: c.documentId, page: c.page, text: c.text })))
             toolTrace.detail = `返回 ${found.length} 个资料片段`
           } else if (call.name === 'getLearningState') { call.output = JSON.stringify(state); toolTrace.detail = '已读取真实任务与反馈' }
-          else if (call.name === 'getPracticeResults') {
-            const records=(await db.quizzes.where('courseId').equals(courseId).toArray()).filter(q=>q.status==='submitted').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,5)
-            call.output=JSON.stringify(records.map(q=>({id:q.id,date:q.createdAt,count:q.questions.length,disputed:q.disputed.length,weakDocumentIds:weakDocuments(q),results:Object.values(q.reviews).map(r=>r.verdict),note:'结果为学习辅助，不是正式成绩或掌握率'})))
+          else if (call.name === 'getPracticeResults' || call.name === 'getLearningEvidence') {
+            const records=(await db.quizzes.where('courseId').equals(courseId).toArray()).filter(q=>q.status==='submitted').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,3)
+            records.forEach(record=>observedSessions.add(record.id))
+            call.output=JSON.stringify(records.map(q=>({id:q.id,date:q.createdAt,count:q.questions.length,disputed:q.disputed.length,weakDocumentIds:weakDocuments(q),results:Object.values(q.reviews).map(r=>r.verdict),diagnosis:q.diagnosis?.items.filter(item=>!q.disputed.includes(item.questionId)).map(({questionId,category,target,action})=>({questionId,category,target,action})),followUp:q.followUp,note:'结果为学习辅助，不是正式成绩或掌握率'})))
             toolTrace.detail=`读取 ${records.length} 次真实练习记录`
+          }
+          else if(call.name==='proposeTargetedPractice'){
+            const proposed=args as {sessionId:string;questionIds:string[];reason:string}
+            const session=await db.quizzes.get(proposed.sessionId)
+            const items=session?.diagnosis?.items.filter(item=>proposed.questionIds.includes(item.questionId) && item.category!=='暂无法判断' && !session.disputed.includes(item.questionId))??[]
+            if(courseId!==store.courseId.value)throw new DOMException('Aborted','AbortError')
+            if(!session || !observedSessions.has(session.id) || session.courseId!==courseId || new Set(proposed.questionIds).size!==proposed.questionIds.length || items.length!==proposed.questionIds.length){call.output=JSON.stringify({error:'必须先读取有效、无异议的已保存诊断，才能提出复测草案'});toolTrace.state='error'}
+            else{store.practiceProposal.value={sessionId:session.id,questionIds:items.map(item=>item.questionId),target:items.map(item=>item.target).join('；').slice(0,300)};call.output=JSON.stringify({status:'practice_draft_waiting_for_user',reason:proposed.reason,...store.practiceProposal.value});toolTrace.detail='已准备复测目标，等待用户在智慧出题中确认'}
           }
           else {
             const proposed = args as { reason: string; tasks: Array<{ title: string; documentId: string; date: string; minutes: number }> }

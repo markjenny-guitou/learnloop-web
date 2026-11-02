@@ -1,0 +1,41 @@
+.evidence-panel { min-width: 0; }
+.evidence-panel > :is(p,.button,.field-label,.research-check,.research-notice) { margin-top: 18px; }
+.evidence-panel > :first-child { margin-top: 0; }
+.evidence-panel > h2 { font-size: 19px; }
+.evidence-panel .form-input { width: 100%; }
+.research-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; align-items: start; }
+.research-wide { grid-column: 1/-1; }
+.research-tabs { display: inline-flex; margin-bottom: 24px; }
+.research-tabs button { min-width: 110px; }
+.research-notice { padding: 14px 16px; background: #f5f8f6; border: 1px solid #dfe8e2; border-radius: 12px; font-size: 12px; line-height: 1.9; color: #456552; overflow-wrap: anywhere; }
+.research-notice strong { display: block; font-size: 13px; }
+.research-card { border: 1px solid var(--line); border-radius: 13px; padding: 18px; margin-top: 16px; min-width: 0; overflow-wrap: anywhere; }
+.research-card h3 { font-size: 15px; margin: 15px 0; }
+.research-card :is(p,.markdown-content) { margin-top: 12px; font-size: 13px; line-height: 1.9; }
+.research-card details { margin-top: 16px; font-size: 12px; }
+.research-card summary { cursor: pointer; line-height: 1.9; font-size: 13px; }
+.research-card blockquote { margin: 14px 0 0; border-left: 3px solid #cbd9cf; padding: 10px 14px; white-space: pre-wrap; background: #f7f8f7; color: #555; font-size: 12px; line-height: 1.9; overflow-wrap: anywhere; }
+.research-check { display: flex; align-items: flex-start; gap: 9px; font-size: 12px; line-height: 1.9; color: #555; }
+.research-check input { margin-top: 5px; accent-color: var(--accent); }
+.research-history { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.research-error { font-size: 12px; line-height: 1.9; color: #9f5138; margin-top: 14px; }
+.diagnosis-items > .button { margin-top: 16px; }
+.diagnosis-items > .research-check { margin-top: 20px; }
+.diagnosis-items > small { display: block; margin-top: 12px; }
+.answer-evidence { margin-top: 15px; }
+.claim-status { font-size: 11px; padding: 4px 7px; border-radius: 5px; background: #f2f2f2; color: #555; }
+[data-status=supported] .claim-status { background: #edf5ef; color: #38684b; }
+[data-status=conflict] .claim-status { background: #fff1e9; color: #9f5138; }
+.lab-sources { min-height: 120px; font-size: 12px; line-height: 1.7; }
+.research-result { display: flex; flex-direction: column; text-align: left; width: 100%; padding: 16px 0; gap: 9px; border-bottom: 1px solid var(--line); }
+.research-result:hover { background: #f8faf9; }
+.research-result strong { font-size: 13px; }
+.research-result span,.research-result small { font-size: 12px; color: #686868; line-height: 1.8; overflow-wrap: anywhere; }
+.research-table-wrap { overflow: auto; }
+.research-table { border-collapse: collapse; width: 100%; text-align: left; font-size: 12px; margin-top: 15px; }
+.research-table :is(th,td) { padding: 12px 9px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.research-table td:last-child { white-space: normal; min-width: 160px; }
+.research-wide .section-title > div { display: flex; gap: 10px; }
+.study-image { width: 100%; max-height: 400px; object-fit: contain; border-radius: 13px; background: #f7f7f7; margin-top: 18px; }
+@media(max-width:1080px) { .research-grid { grid-template-columns: minmax(0,1fr); } }
+@media(max-width:500px) { .research-wide .section-title { align-items: flex-start; flex-direction: column; } .research-card { padding: 14px; } }

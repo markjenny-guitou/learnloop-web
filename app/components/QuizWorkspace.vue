@@ -2,6 +2,7 @@
 import type { LearningStore } from '../composables/useLearning'
 import type { QuizSettings, QuizSource, Question } from '../../shared/quiz'
 import { weakDocuments } from '../../shared/quiz'
+import type { FollowUp } from '../../shared/investigation'
 const props=defineProps<{store:LearningStore}>()
 const emit=defineEmits<{navigate:[view:string]}>()
 const quiz=useQuiz(props.store)
@@ -12,18 +13,26 @@ const preferredIds=ref<string[]>([])
 const evidence=ref<QuizSource|null>(null)
 const deletionId=ref('')
 const questionIndex=ref(0)
+const followUp=ref<FollowUp>()
 const question=computed(()=>active.value?.questions[questionIndex.value])
 const answered=computed(()=>active.value?Object.values(active.value.answers).filter(a=>a.trim()).length:0)
 const pendingShort=computed(()=>active.value?.questions.some(q=>q.kind==='short' && active.value?.answers[q.id]?.trim() && active.value.reviews[q.id]?.verdict==='ungraded'))
 const weak=computed(()=>active.value?weakDocuments(active.value):[])
 const totals=computed(()=>{const values=Object.values(active.value?.reviews??{});return {correct:values.filter(r=>r.verdict==='correct').length,partial:values.filter(r=>r.verdict==='partial').length,incorrect:values.filter(r=>r.verdict==='incorrect').length,ungraded:values.filter(r=>r.verdict==='ungraded').length}})
 const name=(id:string)=>props.store.materials.value.find(m=>m.id===id)?.name??'来源已移除'
-function toggleDocument(id:string){selectedIds.value=selectedIds.value.includes(id)?selectedIds.value.filter(i=>i!==id):[...selectedIds.value,id].slice(0,6);preferredIds.value=[]}
-async function generate(){await quiz.generate({...settings},[...selectedIds.value],[...preferredIds.value]);questionIndex.value=0}
+function toggleDocument(id:string){followUp.value=undefined;selectedIds.value=selectedIds.value.includes(id)?selectedIds.value.filter(i=>i!==id):[...selectedIds.value,id].slice(0,6);preferredIds.value=[]}
+async function generate(){await quiz.generate({...settings},[...selectedIds.value],[...preferredIds.value],followUp.value);questionIndex.value=0}
+function prepareDiagnosis(proposal:FollowUp){
+  if(!active.value)return
+  followUp.value=proposal;selectedIds.value=[...new Set(active.value.questions.filter(q=>proposal.questionIds.includes(q.id)).flatMap(q=>sourceFor(q).map(s=>s.documentId)))].slice(0,6)
+  preferredIds.value=active.value.questions.filter(q=>proposal.questionIds.includes(q.id)).flatMap(q=>q.evidence.map(e=>e.chunkId))
+  settings.target=proposal.target;settings.count=2;settings.kind='mixed';props.store.notify('复测范围与目标已准备，请在配置区确认生成')
+}
 function openSession(id:string){activeId.value=id;questionIndex.value=0;evidence.value=null}
 function openEvidence(id:string){evidence.value=active.value?.sources.find(s=>s.id===id)??null}
 function sourceFor(q:Question){return active.value?.sources.filter(s=>q.evidence.some(e=>e.chunkId===s.id))??[]}
 function prepareRetry(){
+  followUp.value=undefined
   if(!active.value)return
   const old=active.value
   selectedIds.value=weak.value
@@ -32,9 +41,16 @@ function prepareRetry(){
   props.store.notify('已选中薄弱项来源片段，点击生成练习再练一次')
 }
 async function linkReview(id:string){if(await quiz.sendToReview(id))emit('navigate','review')}
+async function applyAgentProposal(){
+  const proposal=props.store.practiceProposal.value;if(!proposal)return
+  const parent=sessions.value.find(s=>s.id===proposal.sessionId)
+  if(!parent?.diagnosis || proposal.questionIds.some(id=>parent.disputed.includes(id))){props.store.notify('草案依据已失效，请重新诊断');return}
+  activeId.value=parent.id;await nextTick();prepareDiagnosis(proposal);props.store.practiceProposal.value=undefined
+}
 watch(()=>props.store.courseId.value,()=>{selectedIds.value=[];preferredIds.value=[];evidence.value=null;questionIndex.value=0})
 watch(()=>props.store.materials.value.map(m=>m.id).join(','),()=>{selectedIds.value=selectedIds.value.filter(id=>props.store.materials.value.some(m=>m.id===id))})
 watch(activeId,()=>{questionIndex.value=0})
+watch(()=>settings.target,value=>{if(followUp.value && value!==followUp.value.target)followUp.value=undefined})
 </script>
 
 <template>
@@ -43,6 +59,8 @@ watch(activeId,()=>{questionIndex.value=0})
     <div class="quiz-flow"><span><b>01</b>选资料与目标</span><Icon name="ArrowRight" :size="14"/><span><b>02</b>基于证据出题</span><Icon name="ArrowRight" :size="14"/><span><b>03</b>作答与核对</span><Icon name="ArrowRight" :size="14"/><span><b>04</b>反馈回到计划</span></div>
     <div class="quiz-layout">
       <aside class="quiz-config panel">
+        <div v-if="store.practiceProposal.value" class="research-notice"><strong>助手提出的复测草案</strong><p>{{store.practiceProposal.value.target}}</p><button class="text-button" :disabled="busy" @click="applyAgentProposal">应用到练习配置</button></div>
+        <div v-if="followUp" class="research-notice">针对性复测：{{followUp.target}}<button class="text-button" @click="followUp=undefined">取消关联</button></div>
         <div class="section-title"><h2><Icon name="Settings2" :size="17"/>定制这次练习</h2></div>
         <label class="field-label">资料范围 <small>已选 {{selectedIds.length}} / 6</small></label>
         <div v-if="!store.materials.value.length" class="quiz-no-materials"><Icon name="FolderOpen" :size="25"/><p>请先上传自己的学习资料</p><button class="text-button green" @click="emit('navigate','materials')">前往资料库<Icon name="ArrowRight" :size="14"/></button></div>
@@ -72,6 +90,7 @@ watch(activeId,()=>{questionIndex.value=0})
             <QuizAssessment v-if="active.status==='submitted'" :question="question" :answer="active.answers[question.id]??''" :review="active.reviews[question.id]" :created-at="active.createdAt" :disputed="active.disputed.includes(question.id)" :disabled="busy" @dispute="quiz.toggleDispute(question.id)"/>
             <div class="quiz-question-footer"><button class="button secondary" :disabled="questionIndex===0" @click="questionIndex--"><Icon name="ChevronLeft" :size="15"/>上一题</button><button v-if="questionIndex<active.questions.length-1" class="button secondary" @click="questionIndex++">下一题<Icon name="ChevronRight" :size="15"/></button><button v-else-if="active.status==='answering'" class="button dark" :disabled="busy" @click="quiz.submit">交卷并查看反馈<Icon name="Check" :size="15"/></button></div>
           </article>
+          <LearningDiagnosis v-if="active.status==='submitted'" :session="active" :sessions="sessions" :busy="busy" :configured="store.ai.value.configured" @diagnose="quiz.diagnose" @retry="prepareDiagnosis" @source="openEvidence" @open="openSession"/>
           <div v-if="active.status==='answering'" class="quiz-practice-note"><Icon name="CircleHelp" :size="15"/>开卷练习允许查阅来源。未作答题不会用于薄弱项判断，交卷后不能修改答案。</div>
           <div v-if="active.status==='submitted' && pendingShort" class="quiz-boundary"><Icon name="CircleHelp" :size="17"/><span>部分简答题尚未完成点评，已保存作答与其他结果。</span><button class="button secondary" :disabled="busy || !store.ai.value.configured" @click="quiz.submit">重试简答点评</button></div>
           <section v-if="active.status==='submitted'" class="panel quiz-next-step"><div class="section-title"><h2><Icon name="Leaf" :size="18"/>让练习成为下一步的依据</h2><button class="text-button green" :disabled="!weak.length || busy" @click="prepareRetry">围绕薄弱项再练<Icon name="ArrowRight" :size="15"/></button></div><p>这次表现不等于知识掌握率。只有你确认的回顾需求，才会进入学习反馈；不会自动改动计划。</p><div v-if="!weak.length" class="quiz-neutral">暂无可关联的薄弱项。未作答、未评价和有异议的题目均不计入。</div><div v-for="id in weak" :key="id" class="quiz-weak-row"><span><Icon name="FileText" :size="16"/>{{name(id)}}</span><button class="button secondary" :disabled="busy || active.linkedDocuments.includes(id)" @click="linkReview(id)">{{active.linkedDocuments.includes(id)?'已关联回顾':'我确认需要回顾'}}</button></div></section>

@@ -4,7 +4,7 @@ import { quizSettingsSchema, quizSourceSchema, questionSchema } from '../../../s
 import { buildQuizEvidence, quizModelSchema, modelReviewsOutputSchema, resolveQuizEvidence, resolveReviewEvidence, QuizEvidenceError } from '../../../shared/quiz-evidence'
 import { modelProvider, limitRequest, modelErrorMessage } from '../../utils/provider'
 
-const bodySchema=z.object({mode:z.enum(['generate','review']),settings:quizSettingsSchema,sources:z.array(quizSourceSchema).min(1).max(10),responses:z.array(z.object({question:questionSchema.extend({id:z.string().max(100)}),answer:z.string().max(3000)})).max(5).default([])})
+const bodySchema=z.object({mode:z.enum(['generate','review']),settings:quizSettingsSchema,sources:z.array(quizSourceSchema).min(1).max(10),avoidStems:z.array(z.string().max(1200)).max(5).default([]),responses:z.array(z.object({question:questionSchema.extend({id:z.string().max(100)}),answer:z.string().max(3000)})).max(5).default([])})
 export default defineEventHandler(async event=>{
   const raw=await readRawBody(event)
   if(!raw || new TextEncoder().encode(raw).length>100000)throw createError({statusCode:413,statusMessage:'Quiz request too large'})

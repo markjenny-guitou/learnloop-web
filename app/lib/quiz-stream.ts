@@ -1,6 +1,6 @@
-export async function requestQuiz(body: unknown, signal: AbortSignal, onProgress: (received:number)=>void): Promise<unknown> {
-  const response=await fetch('/api/ai/quiz',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal})
-  if(!response.ok || !response.body)throw new Error(response.status===503?'尚未配置模型，请先在设置中连接模型服务。':response.status===429?'出题请求较频繁，请稍后重试。':'模型请求失败，请检查配置与网络。')
+export async function requestQuiz(body: unknown, signal: AbortSignal, onProgress: (received:number)=>void, endpoint = '/api/ai/quiz'): Promise<unknown> {
+  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal})
+  if(!response.ok || !response.body)throw new Error(response.status===503?'所需模型能力尚未配置，请在设置中检查模型服务。':response.status===429?'请求较频繁，请稍后重试。':'模型请求失败，请检查配置与网络。')
   const reader=response.body.getReader();const decoder=new TextDecoder();let buffer='';let result:unknown;let doneMarker=false
   try{
     while(true){

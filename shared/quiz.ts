@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Chunk } from './types'
 import { retrieve } from './learning'
+import type { DiagnosisReport, FollowUp } from './investigation'
 
 export const quizSourceSchema = z.object({ id: z.string().max(100), documentId: z.string().max(100), name: z.string().max(200), page: z.number().int().positive(), text: z.string().min(8).max(3000) })
 export const evidenceSchema = z.object({ chunkId: z.string().max(100), quote: z.string().min(8).max(400) })
@@ -17,7 +18,7 @@ export type QuizSource = z.infer<typeof quizSourceSchema>
 export type QuizSettings = z.infer<typeof quizSettingsSchema>
 export type Question = z.infer<typeof questionSchema> & { id: string }
 export type Review = { verdict: 'correct' | 'partial' | 'incorrect' | 'ungraded'; feedback: string; method: 'local' | 'model'; evidence: z.infer<typeof evidenceSchema>[] }
-export interface QuizSession { id: string; courseId: string; createdAt: string; settings: QuizSettings; sources: QuizSource[]; questions: Question[]; answers: Record<string,string>; reviews: Record<string,Review>; disputed: string[]; linkedDocuments: string[]; status: 'answering' | 'submitted'; note: string }
+export interface QuizSession { id: string; courseId: string; createdAt: string; settings: QuizSettings; sources: QuizSource[]; questions: Question[]; answers: Record<string,string>; reviews: Record<string,Review>; disputed: string[]; linkedDocuments: string[]; status: 'answering' | 'submitted'; note: string; diagnosis?: DiagnosisReport; followUp?: FollowUp }
 const normalize = (text: string) => text.replace(/\s+/g,'').toLowerCase()
 
 export function validateEvidence(evidence: z.infer<typeof evidenceSchema>[], sources: QuizSource[]) {
@@ -63,12 +64,12 @@ export function gradeLocal(question: Question, answer: string): Review {
   const correct=answer===question.answer
   return {verdict:correct?'correct':'incorrect',feedback:correct?'与本题生成的参考选项一致。':'与本题生成的参考选项不同，请核对解析与原文。',method:'local',evidence:question.evidence}
 }
-export function selectQuizSources(chunks: Chunk[], documentIds: string[], target: string, names: Record<string,string>, vector?: number[], model?: string, preferredIds: string[] = []): QuizSource[] {
+export function selectQuizSources(chunks: Chunk[], documentIds: string[], target: string, names: Record<string,string>, vector?: number[], model?: string, preferredIds: string[] = [], rankedOverride?: Chunk[]): QuizSource[] {
   const scoped=chunks.filter(c=>documentIds.includes(c.documentId) && c.text.trim().length>=8)
-  const ranked=target.trim()?retrieve(scoped,target,vector,model,30):scoped
+  const ranked=target.trim()?(rankedOverride ?? retrieve(scoped,target,vector,model,30)):scoped
   if(target.trim() && !ranked.length && !preferredIds.length) return []
   const selected: Chunk[]=[]
-  const add=(c?:Chunk)=>{if(c && selected.length<10 && !selected.some(s=>s.id===c.id))selected.push(c)}
+  const add=(c?:Chunk)=>{if(c && selected.length<10 && !selected.some(s=>s.id===c.id) && selected.reduce((n,s)=>n+s.text.length,0)+c.text.length<=14000)selected.push(c)}
   preferredIds.forEach(id=>add(scoped.find(c=>c.id===id)))
   for(const id of documentIds) add(ranked.find(c=>c.documentId===id))
   if(target.trim())ranked.forEach(add)

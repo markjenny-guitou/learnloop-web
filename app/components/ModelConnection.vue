@@ -35,6 +35,8 @@ onBeforeUnmount(() => abort?.abort())
     <div class="setting-row"><span>服务商</span><strong>{{ config.provider || '兼容模型服务' }}</strong></div>
     <div class="setting-row"><span>答疑与出题</span><strong class="model-id">{{ config.model || '未设置' }}</strong></div>
     <div class="setting-row"><span>资料向量化</span><strong class="model-id">{{ config.embeddingModel || '未设置' }}</strong></div>
+    <div class="setting-row"><span>候选片段重排序</span><strong class="model-id">{{ config.rerankModel || '未启用 · 使用融合排序' }}</strong></div>
+    <div class="setting-row"><span>图片研学</span><strong class="model-id">{{ config.visionModel || '未启用 · 需配置视觉模型' }}</strong></div>
     <div class="connection-actions"><button class="button secondary" :disabled="checking" @click="check"><Icon name="RefreshCw" :size="15" />{{ checking ? '正在测试…' : '测试连接' }}</button><p>会使用少量模型额度，仅发送测试标记，不发送学习资料。</p></div>
     <div v-if="checking" class="connection-pending" role="status">正在分别检查流式工具调用与向量化，请稍候…</div>
     <p v-if="error" class="connection-error" role="alert">{{ error }}</p>

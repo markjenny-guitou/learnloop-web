@@ -2,7 +2,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-10-30',
   ssr: false,
   devtools: { enabled: false },
-  css: ['~/assets/main.css', '~/assets/adaptive.css', '~/assets/quiz.css', '~/assets/design-system.css', '~/assets/interaction.css'],
+  css: ['~/assets/main.css', '~/assets/adaptive.css', '~/assets/quiz.css', '~/assets/design-system.css', '~/assets/interaction.css', '~/assets/evidence.css'],
   app: {
     head: {
       title: '知循 LearnLoop · 让学习有迹可循',
@@ -15,7 +15,9 @@ export default defineNuxtConfig({
     aiApiKey: '',
     aiBaseUrl: 'https://api.siliconflow.cn/v1',
     aiModel: 'deepseek-ai/DeepSeek-V4-Flash',
-    aiEmbeddingModel: 'BAAI/bge-m3'
+    aiEmbeddingModel: 'BAAI/bge-m3',
+    aiRerankModel: '',
+    aiVisionModel: ''
   },
   typescript: { strict: true }
 })

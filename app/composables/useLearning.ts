@@ -2,6 +2,7 @@ import type { AIConfig, Course, Material, Task, Note, LearningEvent, Chunk } fro
 import { uid, today, makeLocalPlan, validateDraft } from '../../shared/learning'
 import { db, removeMaterial } from '../lib/database'
 import { importMaterial, indexMaterial } from '../lib/materials'
+import type { FollowUp } from '../../shared/investigation'
 
 export function useLearning() {
   const ready = ref(false)
@@ -21,6 +22,8 @@ export function useLearning() {
   const goal = ref('')
   const draft = ref<Array<{ title: string; documentId?: string; date: string; minutes: number }>>([])
   const draftReason = ref('')
+  const practiceProposal = ref<FollowUp>()
+  watch(courseId,()=>{practiceProposal.value=undefined})
   let toastTimer: ReturnType<typeof setTimeout>
   let refreshVersion = 0
   let loadingPreferences = false
@@ -143,6 +146,6 @@ export function useLearning() {
   async function recordFocus(minutes: number, id: string) {
     await db.events.add({ id: uid(), courseId: id, type: 'focus', label: '完成一次专注', minutes, createdAt: new Date().toISOString() }); await refresh(); notify('本次专注已记录')
   }
-  return { ready, courses, courseId, course, materials, tasks, notes, events, ai, busy, status, error, toast, dailyMinutes, planDays, goal, draft, draftReason, completed, todayTasks, focusMinutes, initialize, refresh, switchCourse, addCourse, upload, reindex, deleteMaterial, toggleTask, localDraft, acceptDraft, removeTask, feedback, saveNote, deleteNote, getChunks, recordFocus, notify }
+  return { ready, courses, courseId, course, materials, tasks, notes, events, ai, busy, status, error, toast, dailyMinutes, planDays, goal, draft, draftReason, practiceProposal, completed, todayTasks, focusMinutes, initialize, refresh, switchCourse, addCourse, upload, reindex, deleteMaterial, toggleTask, localDraft, acceptDraft, removeTask, feedback, saveNote, deleteNote, getChunks, recordFocus, notify }
 }
 export type LearningStore = ReturnType<typeof useLearning>

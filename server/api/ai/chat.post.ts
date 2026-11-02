@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { toolSchemas } from '../../../shared/ai-tools'
 import { modelProvider, limitRequest, modelErrorMessage } from '../../utils/provider'
 
-const callSchema = z.object({ id: z.string().max(200), name: z.enum(['searchMaterials', 'getLearningState', 'getPracticeResults', 'proposeStudyPlan']), input: z.record(z.string(), z.unknown()), output: z.string().max(18000) })
+const callSchema = z.object({ id: z.string().max(200), name: z.enum(['searchMaterials', 'getLearningState', 'getPracticeResults', 'getLearningEvidence', 'proposeTargetedPractice', 'proposeStudyPlan']), input: z.record(z.string(), z.unknown()), output: z.string().max(18000) })
 const bodySchema = z.object({
   history: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(16000) })).min(1).max(20),
   context: z.string().max(24000),
@@ -33,6 +33,8 @@ export default defineEventHandler(async event => {
       searchMaterials: tool({ description: '在当前课程已授权的用户资料内检索来源', inputSchema: toolSchemas.searchMaterials }),
       getLearningState: tool({ description: '读取当前课程真实学习状态、计划和用户反馈', inputSchema: toolSchemas.getLearningState }),
       getPracticeResults: tool({ description: '读取当前课程最近的真实练习结果、异议与薄弱项资料，不将表现解释为掌握率', inputSchema: toolSchemas.getPracticeResults }),
+      getLearningEvidence: tool({ description: '读取当前空间最近练习的错误诊断与复测关联记录。基于真实证据选择补学、查证或复测；没有记录时如实说明', inputSchema: toolSchemas.getLearningEvidence }),
+      proposeTargetedPractice: tool({ description: '从已有、无异议的诊断选择questionIds，准备针对性复测草案。必须先读取学习证据，用户确认后才生成，不声称已完成补学', inputSchema: toolSchemas.proposeTargetedPractice }),
       proposeStudyPlan: tool({ description: '提出关联资料的可编辑学习计划草案，必须符合每日时间预算，等待用户确认', inputSchema: toolSchemas.proposeStudyPlan })
     },
     maxOutputTokens: 3500,

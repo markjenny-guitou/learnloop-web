@@ -1,5 +1,6 @@
 import type { Chunk, Material } from '../../shared/types'
-import { splitText, uid } from '../../shared/learning'
+import { uid } from '../../shared/learning'
+import { splitStructuredText } from '../../shared/structured-text'
 import { db } from './database'
 
 export async function importMaterial(file: File, courseId: string, report: (text: string) => void) {
@@ -28,7 +29,7 @@ export async function importMaterial(file: File, courseId: string, report: (text
   }
   if (!pages.join('').trim()) throw new Error('未提取到文本。扫描件暂不支持，请上传文本型资料。')
   const id = uid()
-  const chunks: Chunk[] = pages.flatMap((text, page) => splitText(text).map((part, order) => ({ id: uid(), documentId: id, courseId, text: part, page: page + 1, order })))
+  const chunks: Chunk[] = pages.flatMap((text, page) => splitStructuredText(text).map((part, order) => ({ id: uid(), documentId: id, courseId, ...part, page: page + 1, order })))
   if (chunks.length > 1500) throw new Error('资料内容较多，请拆分后再导入。')
   const material: Material = { id, courseId, name: file.name, type: file.name.split('.').pop()!.toUpperCase(), size: file.size, createdAt: new Date().toISOString(), pages: pages.length, chunkCount: chunks.length, indexed: false }
   report('正在保存本地索引…')
