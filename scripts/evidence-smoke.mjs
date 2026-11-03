@@ -29,6 +29,10 @@ await context.route('**/api/ai/investigate',r=>{
   const evidence=[{chunkId:body.sources[0].id,quote:invalidEvidence?'不存在于资料中的伪造引文':body.sources[0].text}]
   return r.fulfill(sse(body.mode==='diagnose'?{items:body.responses.map(item=>({questionId:item.question.id,category:'条件遗漏',target:'核对完整状态标记',reason:'作答与原记录的状态标记存在差异。',action:'阅读本题引用原文，确认完整标记后再进行复测。',evidence}))}:{claims:[{claim:'流程状态为 LOCAL_READY',status:'supported',reason:'原记录明确列出了该状态标记。',evidence}]}))
 })
+await context.route('**/api/ai/multimodal',r=>{
+  const body=r.request().postDataJSON()
+  return r.fulfill(sse(body.mode==='recognize'?{transcription:'流程状态为 LOCAL_READY',observations:'两个记录框由箭头连接。',uncertainty:'协议模拟，不代表视觉识别质量。',regions:[],relations:[]}:{checks:[{claim:'流程状态为 LOCAL_READY',regionIds:[body.anchors[0].id],status:'supported',reason:'原记录明确列出了该状态标记。',evidence:[{chunkId:body.sources[0].id,quote:body.sources[0].text}]}]}))
+})
 await context.route('**/api/ai/chat',r=>{
   const body=r.request().postDataJSON();let event
   if(body.steps.length===0)event={type:'tool',id:'read',name:'getLearningEvidence',input:{}}
