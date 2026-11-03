@@ -75,3 +75,48 @@
 [data-status=recognition_conflict] .claim-status { color:#805b31; background:#fbf2e7; }
 @media(max-width:1080px) { .research-grid { grid-template-columns: minmax(0,1fr); } }
 @media(max-width:500px) { .research-wide .section-title { align-items: flex-start; flex-direction: column; } .research-card { padding: 14px; } }
+.research-agent { min-width: 0; }
+.agent-intro { display: flex; justify-content: space-between; align-items: start; gap: 20px; padding: 8px 0 28px; }
+.agent-intro h2 { margin: 12px 0; font-size: clamp(22px,2.2vw,30px); letter-spacing: -.6px; line-height: 1.5; }
+.agent-intro p { color: var(--muted); font-size: 13px; line-height: 1.9; }
+.research-agent-grid { display: grid; grid-template-columns: minmax(260px,.7fr) minmax(0,1.3fr); gap: 24px; align-items: start; }
+.agent-results { min-width: 0; display: grid; gap: 20px; }
+.agent-materials { border: 0; padding: 0; margin: 20px 0 0; max-height: 280px; overflow: auto; }
+.agent-materials legend { margin-bottom: 8px; }
+.agent-materials legend span { color: var(--muted); margin-left: 8px; font-size: 11px; }
+.agent-materials label { border-bottom: 1px solid var(--line); padding: 10px 0; margin: 0; overflow-wrap: anywhere; }
+.agent-materials small { display: block; color: var(--muted); font-size: 11px; }
+.agent-controls > .button { width: 100%; }
+.agent-empty { min-height: 310px; display: flex; flex-direction: column; justify-content: center; align-items: start; }
+.agent-empty > svg { color: #527260; }
+.agent-empty h2 { margin-top: 20px; }
+.agent-empty ol { margin: 20px 0 0 20px; color: var(--muted); font-size: 12px; line-height: 2.4; }
+.agent-plan-item { display: grid; grid-template-columns: 32px minmax(0,1fr); gap: 12px; margin: 22px 0; }
+.agent-step-number { display: grid; place-items: center; height: 30px; border-radius: 9px; background: #eef3ef; color: #476450; font-size: 11px; }
+.agent-plan-item label { display: block; color: var(--muted); font-size: 11px; margin: 0 0 7px; }
+.agent-plan-item .form-input { margin-bottom: 12px; font-size: 13px; }
+.agent-confirmed-question h3 { margin: 5px 0 8px; font-size: 13px; line-height: 1.7; }
+.agent-confirmed-question p { font-size: 12px; color: var(--muted); line-height: 1.8; }
+.agent-trace-disclosure { margin-top: 16px; }
+.agent-trace-disclosure summary { cursor: pointer; color: #476450; font-size: 12px; padding: 10px 0; }
+.agent-timeline { list-style: none; padding: 0; margin: 20px 0 0; }
+.agent-timeline li { display: flex; align-items: start; gap: 12px; padding: 15px 0; border-bottom: 1px solid var(--line); }
+.agent-timeline li > svg { flex-shrink: 0; margin-top: 2px; color: #527260; }
+.agent-timeline li[data-state=error] > svg { color: #9f5138; }
+.agent-timeline li > div { flex: 1; min-width: 0; }
+.agent-timeline strong { font-size: 12px; font-weight: 550; }
+.agent-timeline p { font-size: 11px; line-height: 1.9; color: var(--muted); margin: 6px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.agent-timeline small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.agent-conclusion { white-space: pre-wrap; }
+.agent-gap { display: flex; align-items: start; gap: 7px; padding: 12px; background: #faf6f0; border-radius: 8px; color: #805b32; }
+.agent-gap > svg { flex-shrink: 0; margin-top: 4px; }
+.agent-citations { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.agent-citation { display: inline-flex; align-items: center; gap: 7px; text-align: left; font-size: 11px; line-height: 1.8; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; max-width: 100%; transition: background .18s,border-color .18s; }
+.agent-citation span { color: #476450; font-weight: 600; }
+.agent-citation svg { flex-shrink: 0; }
+.agent-citation:hover { background: #f0f5f1; border-color: #c6d4ca; }
+.agent-report-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.agent-error { padding: 16px; border: 1px solid #eedbcc; border-radius: 12px; background: #fff9f4; margin: 0; }
+@media(max-width:1050px) { .research-agent-grid { grid-template-columns: minmax(0,1fr); } .agent-intro { flex-direction: column; } }
+@media(max-width:600px) { .research-tabs { display: flex; width: 100%; } .research-tabs button { min-width: 0; flex: 1; padding-inline: 10px; } .agent-plan-item { grid-template-columns: 26px minmax(0,1fr); gap: 8px; } .agent-report-actions > .button { width: 100%; } }
+@media(prefers-reduced-motion:reduce) { .agent-citation { transition: none; } }
