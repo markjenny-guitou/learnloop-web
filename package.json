@@ -9,7 +9,7 @@
     "preview": "node .output/server/index.mjs",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
-    "test": "vitest run"
+    "test": "vitest run --dir tests"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.81",

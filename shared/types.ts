@@ -9,4 +9,4 @@ export interface Trace { id: string; label: string; detail: string; state: 'runn
 export interface Message { id: string; role: 'user' | 'assistant'; text: string; sources: Chunk[]; traces: Trace[]; status: 'running' | 'done' | 'error' | 'cancelled' }
 export interface AIConfig { configured: boolean; model: string; embeddingModel: string; provider?: string; rerankModel?: string; visionModel?: string }
 export interface AIConnectionCheck { checkedAt: string; results: Array<{ capability: 'tools' | 'embedding'; ok: boolean; message: string }> }
-export type View = 'overview' | 'materials' | 'workspace' | 'plan' | 'review' | 'notes' | 'settings' | 'quiz' | 'research'
+export type View = 'overview' | 'materials' | 'workspace' | 'plan' | 'review' | 'notes' | 'settings' | 'quiz' | 'research' | 'lab'

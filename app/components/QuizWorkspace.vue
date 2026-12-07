@@ -91,6 +91,11 @@ watch(()=>settings.target,value=>{if(followUp.value && value!==followUp.value.ta
             <div class="quiz-question-footer"><button class="button secondary" :disabled="questionIndex===0" @click="questionIndex--"><Icon name="ChevronLeft" :size="15"/>上一题</button><button v-if="questionIndex<active.questions.length-1" class="button secondary" @click="questionIndex++">下一题<Icon name="ChevronRight" :size="15"/></button><button v-else-if="active.status==='answering'" class="button dark" :disabled="busy" @click="quiz.submit">交卷并查看反馈<Icon name="Check" :size="15"/></button></div>
           </article>
           <LearningDiagnosis v-if="active.status==='submitted'" :session="active" :sessions="sessions" :busy="busy" :configured="store.ai.value.configured" @diagnose="quiz.diagnose" @retry="prepareDiagnosis" @source="openEvidence" @open="openSession"/>
+          <div v-if="active.status==='submitted'" class="quiz-boundary">
+            <Icon name="Target" :size="17"/>
+            <span>想核对解题过程？用讲义建立实验，先预测，再逐步核对结果。</span>
+            <button type="button" class="button secondary" @click="emit('navigate','lab')">打开理解验证</button>
+          </div>
           <div v-if="active.status==='answering'" class="quiz-practice-note"><Icon name="CircleHelp" :size="15"/>开卷练习允许查阅来源。未作答题不会用于薄弱项判断，交卷后不能修改答案。</div>
           <div v-if="active.status==='submitted' && pendingShort" class="quiz-boundary"><Icon name="CircleHelp" :size="17"/><span>部分简答题尚未完成点评，已保存作答与其他结果。</span><button class="button secondary" :disabled="busy || !store.ai.value.configured" @click="quiz.submit">重试简答点评</button></div>
           <section v-if="active.status==='submitted'" class="panel quiz-next-step"><div class="section-title"><h2><Icon name="Leaf" :size="18"/>让练习成为下一步的依据</h2><button class="text-button green" :disabled="!weak.length || busy" @click="prepareRetry">围绕薄弱项再练<Icon name="ArrowRight" :size="15"/></button></div><p>这次表现不等于知识掌握率。只有你确认的回顾需求，才会进入学习反馈；不会自动改动计划。</p><div v-if="!weak.length" class="quiz-neutral">暂无可关联的薄弱项。未作答、未评价和有异议的题目均不计入。</div><div v-for="id in weak" :key="id" class="quiz-weak-row"><span><Icon name="FileText" :size="16"/>{{name(id)}}</span><button class="button secondary" :disabled="busy || active.linkedDocuments.includes(id)" @click="linkReview(id)">{{active.linkedDocuments.includes(id)?'已关联回顾':'我确认需要回顾'}}</button></div></section>
