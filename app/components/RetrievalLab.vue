@@ -14,7 +14,7 @@ const signature=computed(()=>chunks.value.map(c=>`${c.id}:${c.embeddingModel??''
 const corpusSignature=computed(()=>{let hash=2166136261;for(const c of signature.value)hash=Math.imul(hash^c.charCodeAt(0),16777619);return `${chunks.value.length}:${hash>>>0}`})
 const names=computed(()=>Object.fromEntries(props.store.materials.value.map(m=>[m.id,m.name])))
 const stale=(item:RetrievalCase)=>item.expectedIds.some(id=>!chunks.value.some(c=>c.id===id)) || item.run?.corpusSignature!==corpusSignature.value
-async function load(){const token=++version,id=props.store.courseId.value;const [c,e]=await Promise.all([props.store.getChunks(),db.evaluations.where('courseId').equals(id).toArray()]);if(!disposed && token===version){chunks.value=c;cases.value=e.sort((a,b)=>b.createdAt.localeCompare(a.createdAt))}}
+async function load(){const token=++version,id=props.store.courseId.value;const [c,e]=await Promise.all([props.store.getChunks(true),db.evaluations.where('courseId').equals(id).toArray()]);if(!disposed && token===version){chunks.value=c;cases.value=e.sort((a,b)=>b.createdAt.localeCompare(a.createdAt))}}
 async function previewSearch(){if(busy.value || !query.value.trim())return;busy.value=true;error.value='';abort=new AbortController();try{preview.value=await searchMaterials(chunks.value,query.value,props.store.ai.value,{signal:abort.signal,limit:10,rerank:Boolean(props.store.ai.value.rerankModel)})}catch(err){error.value=err instanceof Error?err.message:'检索失败'}finally{busy.value=false}}
 async function saveCase(){
   if(busy.value || !query.value.trim() || !expected.value.length)return

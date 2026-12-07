@@ -2,9 +2,10 @@
 import type { View, Material, Chunk } from '../../shared/types'
 import { today, localDate } from '../../shared/learning'
 import { db } from '../lib/database'
+import { MAX_UPLOAD_FILES } from '../composables/useLearning'
 
 const store = useLearning()
-const { ready, courses, courseId, course, materials, tasks, notes, events, ai, busy, status, error, toast, dailyMinutes, planDays, goal, draft, draftReason, completed, todayTasks, focusMinutes } = store
+const { ready, courses, courseId, course, materials, currentMaterials, supersededIds, tasks, notes, events, ai, modelPending, busy, status, error, toast, uploadResults, dailyMinutes, planDays, goal, draft, draftReason, completed, todayTasks, focusMinutes } = store
 const agent = useAgent(store)
 const { messages, running } = agent
 const route = useRoute(); const router = useRouter()
@@ -22,6 +23,7 @@ const nav = [
 const view = computed<View>(() => [...nav.map(n => n.id), 'settings'].includes(String(route.query.view)) ? route.query.view as View : 'overview')
 const viewLabel = computed(() => nav.find(n => n.id === view.value)?.label ?? '设置与数据')
 const mobileNav = ref(false)
+const introActive = ref(true)
 const sidebarCollapsed = ref(false)
 const sidebarTouched = ref(false)
 const isMobile = ref(false)
@@ -44,12 +46,23 @@ watch(mobileNav, async open => {
     if (!modal.value && navigationTrigger?.isConnected) navigationTrigger.focus()
   }
 })
-function go(next: string) { router.replace({ query: next === 'overview' ? {} : { view: next } }); mobileNav.value = false }
+function go(next: string) {
+  if (view.value !== next) void router.push({ query: next === 'overview' ? {} : { view: next } })
+  mobileNav.value = false
+}
 const modal = ref<'upload' | 'course' | 'plan' | 'note' | 'search' | 'help' | 'delete' | null>(null)
 watch(modal, value => { if (value) mobileNav.value = false })
 const selectedFiles = ref<File[]>([])
 const consent = ref(false)
+const uploadLimitMessage = ref('')
 const dragging = ref(false)
+watch(modal, (value, previous) => {
+  if (previous !== 'upload' || value === 'upload') return
+  selectedFiles.value = []
+  consent.value = false
+  uploadLimitMessage.value = ''
+  dragging.value = false
+}, { flush: 'sync' })
 const fileInput = ref<HTMLInputElement>()
 const newCourse = ref('')
 const searchQuery = ref('')
@@ -90,9 +103,32 @@ const stats = computed(() => [
 function sizeLabel(size: number) { return size >= 1048576 ? `${(size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB` }
 function shortDate(value: string) { return new Date(value).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) }
 function documentName(id?: string) { return materials.value.find(m => m.id === id)?.name ?? '来源资料已移除' }
-function selectFiles(event: Event) { selectedFiles.value = Array.from((event.target as HTMLInputElement).files ?? []); if (fileInput.value) fileInput.value.value = '' }
-function dropFiles(event: DragEvent) { dragging.value = false; selectedFiles.value = Array.from(event.dataTransfer?.files ?? []) }
-async function startUpload() { if (!selectedFiles.value.length || (ai.value.configured && !consent.value)) return; const files = [...selectedFiles.value]; modal.value = null; selectedFiles.value = []; await store.upload(files) }
+function setUploadFiles(files: File[]) {
+  consent.value = false
+  uploadLimitMessage.value = files.length > MAX_UPLOAD_FILES ? `已选择 ${files.length} 份文件。一次最多添加 ${MAX_UPLOAD_FILES} 份，请重新选择或分批上传。` : ''
+  selectedFiles.value = uploadLimitMessage.value ? [] : files
+}
+function selectFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  setUploadFiles(Array.from(input.files ?? []))
+  input.value = ''
+}
+function dropFiles(event: DragEvent) {
+  dragging.value = false
+  setUploadFiles(Array.from(event.dataTransfer?.files ?? []))
+}
+async function startUpload() {
+  const authorized = consent.value && ai.value.configured
+  if (!ready.value || busy.value || !selectedFiles.value.length || (ai.value.configured && !authorized)) return
+  const files = [...selectedFiles.value]
+  modal.value = null
+  if (view.value !== 'materials') go('materials')
+  await store.upload(files, authorized)
+}
+function retryUpload() {
+  setUploadFiles(uploadResults.value.filter(result => result.state === 'failed').map(result => result.file))
+  modal.value = 'upload'
+}
 async function openMaterial(material: Material, chunkId = '') {
   readerChunks.value = (await db.chunks.where('documentId').equals(material.id).toArray()).sort((a, b) => a.page - b.page || a.order - b.order)
   readerMaterial.value = material; highlightId.value = chunkId
@@ -101,7 +137,7 @@ async function openMaterial(material: Material, chunkId = '') {
 async function openSource(chunk: Chunk) { const material = materials.value.find(m => m.id === chunk.documentId); if (material) await openMaterial(material, chunk.id); else store.notify('来源资料已移除') }
 function openSourceId(id: string) { const chunk = messages.value.flatMap(m => m.sources).find(c => c.id === id); if (chunk) openSource(chunk) }
 async function submitPrompt(text = prompt.value) { if (!text.trim() || running.value) return; prompt.value = ''; go('workspace'); await agent.run(text) }
-function beginPlan() { if (!materials.value.length) { modal.value = 'upload'; return }; modal.value = 'plan' }
+function beginPlan() { if (!currentMaterials.value.length) { modal.value = 'upload'; return }; modal.value = 'plan' }
 function createDraft() { store.localDraft(); modal.value = null; go('plan') }
 async function aiPlan() { modal.value = null; await submitPrompt(`请读取学习状态，并根据已上传资料制定未来 ${planDays.value} 天的学习计划草案，每日最多 ${dailyMinutes.value} 分钟。我的目标：${goal.value || '有节奏地阅读和回顾已上传资料'}。请调用计划草案工具，等待我确认。`) }
 async function confirmDelete() { if (!deleteTarget.value) return; await store.deleteMaterial(deleteTarget.value.id); modal.value = null; deleteTarget.value = null }
@@ -118,6 +154,7 @@ function focusToggle() {
 }
 function resetFocus() { focusActive.value = false; focusSeconds.value = 1500 }
 function globalKeys(event: KeyboardEvent) {
+  if (introActive.value) return
   if (event.key === 'Escape' && mobileNav.value) { mobileNav.value = false; return }
   if (event.key === 'Tab' && mobileNav.value && sidebar.value) {
     const items = Array.from(sidebar.value.querySelectorAll<HTMLElement>('a[href],button:not(:disabled),select:not(:disabled)')).filter(item => item.getClientRects().length)
@@ -127,7 +164,8 @@ function globalKeys(event: KeyboardEvent) {
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); modal.value = 'search' }
 }
-watch(courseId, () => { agent.stop(); agent.clear(); selectedDate.value = today(); searchQuery.value = '' })
+watch(courseId, () => { agent.reset(); selectedDate.value = today(); searchQuery.value = ''; if (modal.value === 'upload') modal.value = null })
+watch(() => [...supersededIds.value].sort().join('|'), () => { agent.reset(); store.draft.value = [] })
 watch(() => route.query.view, () => { searchQuery.value = '' })
 watch(() => messages.value.map(m => m.text).join(''), async () => {
   const el = chatScroll.value; const nearBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 160
@@ -142,7 +180,8 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', globalKeys); vie
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'nav-collapsed': sidebarCollapsed, 'nav-animated': sidebarTouched }">
+  <div class="app-shell" :class="{ 'nav-collapsed': sidebarCollapsed, 'nav-animated': sidebarTouched }" :inert="introActive">
+    <WorkspaceIntro :ready="ready" :failed="Boolean(error)" @dismiss="introActive = false" />
     <a href="#main-content" class="skip-link" @click="content?.focus()">跳到主要内容</a>
     <div v-if="mobileNav" class="sidebar-scrim" @click="mobileNav = false" />
     <aside id="app-sidebar" ref="sidebar" class="sidebar" :class="{ open: mobileNav }" :inert="sidebarHidden" :aria-hidden="sidebarHidden" :role="isMobile && mobileNav ? 'dialog' : undefined" :aria-modal="isMobile && mobileNav ? true : undefined" aria-label="工作台导航">
@@ -179,7 +218,7 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', globalKeys); vie
         <template v-else-if="view === 'materials'">
           <div class="page-heading"><div><div class="eyebrow">YOUR KNOWLEDGE, YOUR SPACE</div><h1>我的学习资料</h1><p>把分散的资料放在一起，让每一次查找都有依据。</p></div><button class="button dark" :disabled="busy || !ready" @click="modal = 'upload'"><Icon name="Plus" :size="17" />上传资料</button></div>
           <div class="info-strip"><Icon name="ShieldCheck" :size="18" /><span>资料文本保存在当前浏览器。{{ ai.configured ? '建立语义索引时会向模型服务发送资料文本。' : '当前为本地关键词检索，未发送至模型服务。' }}</span></div>
-          <section class="panel material-library"><div class="library-toolbar"><div class="filter-tabs"><button v-for="filter in ['全部资料','PDF','MD','TXT']" :key="filter" :class="{ active: materialFilter === filter }" @click="materialFilter = filter">{{ filter }}</button></div><label class="inline-search"><Icon name="Search" :size="16" /><input v-model="searchQuery" placeholder="搜索文件名称…" aria-label="搜索文件名称" /></label></div><div v-if="!filteredMaterials.length" class="large-empty"><span class="large-empty-icon"><Icon name="FolderOpen" :size="40" /></span><h2>{{ materials.length ? '没有找到匹配的资料' : '从第一份资料开始' }}</h2><p>{{ materials.length ? '试着调整关键词或文件类型。' : '你的课件、笔记与文档，都可以成为学习的起点。' }}</p><button v-if="!materials.length" class="button dark" @click="modal = 'upload'"><Icon name="Upload" :size="16" />选择本地资料</button></div><div v-else class="file-table"><div class="file-table-head"><span>资料名称</span><span>索引状态</span><span>添加时间</span><span>操作</span></div><div v-for="material in filteredMaterials" :key="material.id" class="file-table-row"><button class="file-name-button" @click="openMaterial(material)"><span class="file-icon" :class="material.type.toLowerCase()"><Icon name="FileText" :size="22" /></span><span><strong>{{ material.name }}</strong><small>{{ material.pages }} {{ material.type === 'PDF' ? '页' : '份文档' }} · {{ material.chunkCount }} 片段 · {{ sizeLabel(material.size) }}</small></span></button><span class="status-badge" :class="{ semantic: material.indexed }"><i />{{ material.indexed ? '语义 + 关键词' : '关键词检索' }}</span><span class="muted">{{ shortDate(material.createdAt) }}</span><div class="row-actions"><button class="icon-button" :disabled="busy || running || !ai.configured" title="建立语义索引" aria-label="建立语义索引" @click="store.reindex(material)"><Icon name="RefreshCw" :size="16" /></button><button class="icon-button danger" :disabled="busy || running" title="删除资料" aria-label="删除资料" @click="deleteTarget = material; modal = 'delete'"><Icon name="Trash2" :size="16" /></button></div></div></div></section>
+          <section v-if="uploadResults.length" class="panel upload-results" aria-label="导入结果"><div class="section-title"><h2>本批导入结果</h2><button class="text-button" type="button" @click="uploadResults = []">关闭结果</button></div><ul><li v-for="(result, index) in uploadResults" :key="index"><strong>{{ result.file.name }}</strong><span :class="{ 'upload-failure': result.state === 'failed' }">{{ result.message }}</span></li></ul><button v-if="uploadResults.some(result => result.state === 'failed')" class="button secondary" type="button" :disabled="busy" @click="retryUpload">重新选择失败文件</button></section><section class="panel material-library"><div class="library-toolbar"><div class="filter-tabs"><button v-for="filter in ['全部资料','PDF','MD','TXT']" :key="filter" :class="{ active: materialFilter === filter }" @click="materialFilter = filter">{{ filter }}</button></div><label class="inline-search"><Icon name="Search" :size="16" /><input v-model="searchQuery" placeholder="搜索文件名称…" aria-label="搜索文件名称" /></label></div><div v-if="!filteredMaterials.length" class="large-empty"><span class="large-empty-icon"><Icon name="FolderOpen" :size="40" /></span><h2>{{ materials.length ? '没有找到匹配的资料' : '从第一份资料开始' }}</h2><p>{{ materials.length ? '试着调整关键词或文件类型。' : '你的课件、笔记与文档，都可以成为学习的起点。' }}</p><button v-if="!materials.length" class="button dark" @click="modal = 'upload'"><Icon name="Upload" :size="16" />选择本地资料</button></div><div v-else class="file-table"><div class="file-table-head"><span>资料名称</span><span>索引状态</span><span>添加时间</span><span>操作</span></div><div v-for="material in filteredMaterials" :key="material.id" class="file-table-row"><button class="file-name-button" @click="openMaterial(material)"><span class="file-icon" :class="material.type.toLowerCase()"><Icon name="FileText" :size="22" /></span><span><strong>{{ material.name }}</strong><small v-if="supersededIds.has(material.id)" class="material-version-label">历史版本</small><small>{{ material.pages }} {{ material.type === 'PDF' ? '页' : '份文档' }} · {{ material.chunkCount }} 片段 · {{ sizeLabel(material.size) }}</small></span></button><span class="status-badge" :class="{ semantic: material.indexed }"><i />{{ material.indexed ? '语义 + 关键词' : '关键词检索' }}</span><span class="muted">{{ shortDate(material.createdAt) }}</span><div class="row-actions"><button class="icon-button" :disabled="busy || running || !ai.configured" title="建立语义索引" aria-label="建立语义索引" @click="store.reindex(material)"><Icon name="RefreshCw" :size="16" /></button><button class="icon-button danger" :disabled="busy || running" title="删除资料" aria-label="删除资料" @click="deleteTarget = material; modal = 'delete'"><Icon name="Trash2" :size="16" /></button></div></div></div></section>
         </template>
 
         <template v-else-if="view === 'workspace'">
@@ -192,7 +231,7 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', globalKeys); vie
         </template>
 
         <template v-else-if="view === 'quiz'"><QuizWorkspace :store="store" @navigate="go" /></template>
-        <template v-else-if="view === 'lab'"><LazyPracticeLab :key="courseId" :store="store" @navigate="go" @source="openSource" /></template>
+        <template v-else-if="view === 'lab'"><LazyPracticeLab :key="courseId" :store="store" @navigate="go" @source="openSource" @quiz="router.push({query:{view:'quiz',session:$event}})" /></template>
         <template v-else-if="view === 'review'">
           <div class="page-heading"><div><div class="eyebrow">REFLECT, THEN MOVE FORWARD</div><h1>学习回顾</h1><p>记录真实感受，让下一次学习更适合你。</p></div></div><AdaptiveLearning :store="store" /><div class="review-discuss"><button class="button secondary" @click="go('quiz')"><Icon name="BookOpenCheck" :size="16" />用资料自测一下</button><button class="button secondary" :disabled="running || !materials.length" @click="submitPrompt('请读取我的真实学习反馈和计划调整记录，提出学习建议。不要推测知识掌握率，修改计划前需要我确认。')"><Icon name="Sparkles" :size="16" />与 AI 讨论学习节奏</button><span>需要配置模型；规则调整无需模型。</span></div><section class="panel event-panel"><div class="section-title"><h2><span class="title-line" />学习足迹</h2><span class="muted">仅记录真实操作</span></div><div v-if="!events.length" class="small-empty">还没有学习足迹，完成任务或留下反馈后会出现在这里。</div><div v-for="event in events.slice(0, 30)" :key="event.id" class="event-row"><span class="event-icon"><Icon :name="event.type === 'feedback' ? 'MessageSquare' : event.type === 'focus' ? 'Clock3' : 'Check'" :size="17" /></span><div><strong>{{ event.label }}</strong><small>{{ event.value || `${event.minutes} 分钟` }}</small></div><time>{{ shortDate(event.createdAt) }} {{ new Date(event.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) }}</time></div></section>
         </template>
@@ -203,20 +242,20 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', globalKeys); vie
         </template>
 
         <template v-else-if="view === 'settings'">
-          <div class="page-heading"><div><div class="eyebrow">A SPACE YOU CAN TRUST</div><h1>设置与数据</h1><p>了解能力边界，也掌握自己的学习数据。</p></div></div><ModelConnection :config="ai" @refresh="ai = $event" /><section class="panel settings-panel"><div class="section-title"><h2><Icon name="Database" :size="19" />本地数据</h2></div><div class="setting-row"><div><strong>导出当前空间的学习记录</strong><p>包括资料元数据、计划、笔记与反馈，不含资料全文和向量。</p></div><button class="button secondary" @click="exportData"><Icon name="Download" :size="15" />导出记录</button></div><div class="privacy-note"><Icon name="ShieldCheck" :size="22" /><div><h3>关于你的资料</h3><p>首版保存解析文本与索引，原文件请自行备份。数据仅在当前浏览器，清理网站数据会丢失记录。配置云端模型后，语义索引会发送资料文本，答疑会发送相关片段与必要学习状态。首次上传前会提示确认。</p></div></div></section><section class="panel settings-panel"><div class="section-title"><h2>关于知循</h2><span class="quiet-tag">VERSION 0.1</span></div><p>面向大学生的个人资料驱动学习工作台。平台不预置课程、习题或教学素材。AI 用于学习辅助，结果需要结合原文核实。</p><div class="about-tags"><span>Vue 3 + Nuxt</span><span>本地资料管理</span><span>RAG + 工具调用</span><span>流式交互</span></div></section>
+          <div class="page-heading"><div><div class="eyebrow">A SPACE YOU CAN TRUST</div><h1>设置与数据</h1><p>了解能力边界，也掌握自己的学习数据。</p></div></div><ModelConnection :config="ai" :pending="modelPending" @refresh="store.setModelConfig" /><section class="panel settings-panel"><div class="section-title"><h2><Icon name="Database" :size="19" />本地数据</h2></div><div class="setting-row"><div><strong>导出当前空间的学习记录</strong><p>包括资料元数据、计划、笔记与反馈，不含资料全文和向量。</p></div><button class="button secondary" @click="exportData"><Icon name="Download" :size="15" />导出记录</button></div><div class="privacy-note"><Icon name="ShieldCheck" :size="22" /><div><h3>关于你的资料</h3><p>首版保存解析文本与索引，原文件请自行备份。数据仅在当前浏览器，清理网站数据会丢失记录。配置云端模型后，语义索引会发送资料文本，答疑会发送相关片段与必要学习状态。首次上传前会提示确认。</p></div></div></section><section class="panel settings-panel"><div class="section-title"><h2>关于知循</h2><span class="quiet-tag">VERSION 0.1</span></div><p>面向大学生的个人资料驱动学习工作台。平台不预置课程、习题或教学素材。AI 用于学习辅助，结果需要结合原文核实。</p><div class="about-tags"><span>Vue 3 + Nuxt</span><span>本地资料管理</span><span>RAG + 工具调用</span><span>流式交互</span></div></section>
         </template>
         </div></Transition>
       </main>
     </div>
 
     <Transition name="toast"><div v-if="toast" class="toast-notification" role="status"><Icon name="CheckCircle2" :size="19" />{{ toast }}</div></Transition>
-    <AppModal :open="modal === 'upload'" title="添加学习资料" @close="modal = null"><p class="modal-intro">从自己的资料出发，让学习有据可依。</p><input ref="fileInput" type="file" accept=".pdf,.md,.txt" multiple hidden @change="selectFiles" /><div class="upload-dropzone" :class="{ dragging }" role="button" tabindex="0" @click="fileInput?.click()" @keydown.enter="fileInput?.click()" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="dropFiles"><span class="large-empty-icon"><Icon name="Upload" :size="32" /></span><h3>点击选择，或将文件拖到这里</h3><p>文本型 PDF、Markdown、TXT</p><small>每份不超过 20 MB · PDF 最多 150 页 · 一次最多 8 份</small></div><div v-if="selectedFiles.length" class="selected-files"><div v-for="file in selectedFiles" :key="file.name"><Icon name="FileText" :size="16" /><span>{{ file.name }}</span><small>{{ sizeLabel(file.size) }}</small></div></div><label v-if="ai.configured" class="consent-checkbox"><input v-model="consent" type="checkbox" />我了解：语义索引会将资料文本发送到配置的模型服务；答疑会发送相关片段与必要学习状态。</label><div v-else class="upload-local-note"><Icon name="ShieldCheck" :size="15" />当前未配置模型，资料仅在本地解析与关键词索引。</div><div class="modal-actions"><button class="button secondary" @click="modal = null">取消</button><button class="button dark" :disabled="!ready || busy || !selectedFiles.length || (ai.configured && !consent)" @click="startUpload"><Icon name="Upload" :size="16" />添加到学习空间</button></div></AppModal>
+    <AppModal :open="modal === 'upload'" title="添加学习资料" @close="modal = null"><p class="modal-intro">从自己的资料出发，让学习有据可依。</p><input ref="fileInput" type="file" accept=".pdf,.md,.txt" multiple hidden @change="selectFiles" /><div class="upload-dropzone" :class="{ dragging }" role="button" tabindex="0" @click="fileInput?.click()" @keydown.enter="fileInput?.click()" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="dropFiles"><span class="large-empty-icon"><Icon name="Upload" :size="32" /></span><h3>点击选择，或将文件拖到这里</h3><p>文本型 PDF、Markdown、TXT</p><small>每份不超过 20 MB · PDF 最多 150 页 · 一次最多 8 份</small></div><p v-if="uploadLimitMessage" class="agent-error" role="alert">{{ uploadLimitMessage }}</p><div v-if="selectedFiles.length" class="selected-files"><div v-for="file in selectedFiles" :key="file.name"><Icon name="FileText" :size="16" /><span>{{ file.name }}</span><small>{{ sizeLabel(file.size) }}</small></div></div><label v-if="ai.configured" class="consent-checkbox"><input v-model="consent" type="checkbox" />我了解：语义索引会将资料文本发送到配置的模型服务；答疑会发送相关片段与必要学习状态。</label><div v-else class="upload-local-note"><Icon name="ShieldCheck" :size="15" />{{ modelPending ? '正在检查模型配置，本次可先保存到本地。' : '当前未配置模型，资料仅在本地解析与关键词索引。' }}</div><div class="modal-actions"><button class="button secondary" @click="modal = null">取消</button><button class="button dark" :disabled="!ready || busy || !selectedFiles.length || (ai.configured && !consent)" @click="startUpload"><Icon name="Upload" :size="16" />添加到学习空间</button></div></AppModal>
     <AppModal :open="modal === 'course'" title="新的学习空间" @close="modal = null"><p class="modal-intro">用课程或学习目标分开管理资料与记录。</p><form @submit.prevent="store.addCourse(newCourse); newCourse = ''; modal = null"><label class="field-label" for="course-name">空间名称</label><input id="course-name" v-model="newCourse" class="form-input" placeholder="为你的学习空间起个名字" maxlength="40" required /><div class="modal-actions"><button type="button" class="button secondary" @click="modal = null">取消</button><button class="button dark" :disabled="!newCourse.trim()">创建空间<Icon name="Plus" :size="16" /></button></div></form></AppModal>
-    <AppModal :open="modal === 'plan'" title="规划你的下一步" @close="modal = null"><p class="modal-intro">根据已上传资料，安排适合自己的节奏。</p><label class="field-label" for="goal">这段时间的目标 <small>选填</small></label><input id="goal" v-model="goal" class="form-input" placeholder="记录你的个人学习目标" maxlength="300" /><div class="form-columns"><div><label class="field-label" for="minutes">每天可用时间</label><select id="minutes" v-model.number="dailyMinutes" class="form-input"><option :value="25">25 分钟</option><option :value="45">45 分钟</option><option :value="60">60 分钟</option><option :value="90">90 分钟</option></select></div><div><label class="field-label" for="days">规划天数</label><select id="days" v-model.number="planDays" class="form-input"><option :value="3">未来 3 天</option><option :value="7">未来 7 天</option><option :value="14">未来 14 天</option></select></div></div><div class="info-strip"><Icon name="FileText" :size="17" /><span>使用当前空间的 {{ materials.length }} 份资料。草案可编辑，确认后才会保存。</span></div><div class="modal-actions"><button class="button secondary" @click="createDraft">按规则生成草案</button><button class="button dark" :disabled="!ai.configured || running" @click="aiPlan"><Icon name="Sparkles" :size="16" />让 AI 帮我规划</button></div><p v-if="!ai.configured" class="form-help">连接模型后可使用 AI 规划；现在可以先生成本地规则草案。</p></AppModal>
+    <AppModal :open="modal === 'plan'" title="规划你的下一步" @close="modal = null"><p class="modal-intro">根据已上传资料，安排适合自己的节奏。</p><label class="field-label" for="goal">这段时间的目标 <small>选填</small></label><input id="goal" v-model="goal" class="form-input" placeholder="记录你的个人学习目标" maxlength="300" /><div class="form-columns"><div><label class="field-label" for="minutes">每天可用时间</label><select id="minutes" v-model.number="dailyMinutes" class="form-input"><option :value="25">25 分钟</option><option :value="45">45 分钟</option><option :value="60">60 分钟</option><option :value="90">90 分钟</option></select></div><div><label class="field-label" for="days">规划天数</label><select id="days" v-model.number="planDays" class="form-input"><option :value="3">未来 3 天</option><option :value="7">未来 7 天</option><option :value="14">未来 14 天</option></select></div></div><div class="info-strip"><Icon name="FileText" :size="17" /><span>使用当前空间的 {{ currentMaterials.length }} 份现行资料。草案可编辑，确认后才会保存。</span></div><div class="modal-actions"><button class="button secondary" @click="createDraft">按规则生成草案</button><button class="button dark" :disabled="!ai.configured || running" @click="aiPlan"><Icon name="Sparkles" :size="16" />让 AI 帮我规划</button></div><p v-if="!ai.configured" class="form-help">连接模型后可使用 AI 规划；现在可以先生成本地规则草案。</p></AppModal>
     <AppModal :open="modal === 'note'" title="留下一点思考" @close="modal = null"><form @submit.prevent="createNote"><label class="field-label" for="note-title">笔记标题</label><input id="note-title" v-model="noteTitle" class="form-input" maxlength="100" placeholder="为这段思考起一个名字" /><label class="field-label" for="note-body">笔记内容</label><textarea id="note-body" v-model="noteBody" class="form-input" rows="8" maxlength="20000" placeholder="记录自己的思考与发现…" required /><div class="modal-actions"><button type="button" class="button secondary" @click="modal = null">取消</button><button class="button dark" :disabled="!noteBody.trim()"><Icon name="Check" :size="16" />保存笔记</button></div></form></AppModal>
     <AppModal :open="modal === 'search'" title="搜索你的资料" @close="modal = null"><label class="inline-search full-search"><Icon name="Search" :size="18" /><input v-model="searchQuery" placeholder="输入资料名称…" aria-label="全局搜索资料" /></label><div v-if="!filteredMaterials.length" class="small-empty">{{ materials.length ? '没有匹配的资料' : '还没有上传资料' }}</div><button v-for="material in filteredMaterials" :key="material.id" class="recent-file" @click="modal = null; openMaterial(material)"><span class="file-icon"><Icon name="FileText" :size="20" /></span><span class="recent-file-name"><strong>{{ material.name }}</strong><small>{{ material.chunkCount }} 个片段</small></span><Icon name="ArrowUpRight" :size="17" /></button></AppModal>
     <AppModal :open="modal === 'help'" title="从资料到行动，只需三步" @close="modal = null"><div class="help-steps"><div><span>01</span><section><h3>带上你的资料</h3><p>创建学习空间，上传自己的文档。平台不预置课程或教学素材。</p></section></div><div><span>02</span><section><h3>找到有依据的理解</h3><p>本地检索资料，或连接模型进行 AI 答疑。点击引用，回到原文查证。</p></section></div><div><span>03</span><section><h3>按自己的节奏向前</h3><p>确认学习计划，完成小任务，留下真实反馈，让下一步更适合自己。</p></section></div></div><button class="button dark full" @click="modal = 'upload'">从第一份资料开始<Icon name="ArrowRight" :size="16" /></button></AppModal>
     <AppModal :open="modal === 'delete'" title="删除这份资料？" @close="modal = null"><p class="modal-intro">{{ deleteTarget?.name }}</p><p class="delete-description">资料文本、索引、关联学习任务、练习和理解验证记录将从当前浏览器删除。已保存笔记会保留，但其中的来源将失效。</p><div class="modal-actions"><button class="button secondary" @click="modal = null">保留资料</button><button class="button danger-button" @click="confirmDelete"><Icon name="Trash2" :size="16" />确认删除</button></div></AppModal>
-    <AppModal :open="Boolean(readerMaterial)" :title="readerMaterial?.name || '资料阅读'" wide @close="readerMaterial = null"><div class="reader-toolbar"><span><Icon name="FileText" :size="15" />解析文本 · {{ readerMaterial?.chunkCount }} 个片段</span><button class="text-button green" @click="readerMaterial = null; go('workspace')">带着问题去学习<Icon name="ArrowRight" :size="15" /></button></div><div class="reader-content"><section v-for="chunk in readerChunks" :id="`chunk-${chunk.id}`" :key="chunk.id" class="reader-chunk" :class="{ highlighted: chunk.id === highlightId }"><span class="reader-page">{{ readerMaterial?.type === 'PDF' ? `第 ${chunk.page} 页` : '文档片段' }} · {{ chunk.order + 1 }}</span><p>{{ chunk.text }}</p><button class="text-button" @click="readerMaterial = null; submitPrompt(`请帮助我理解以下资料片段，引用来源 [[${chunk.id}]]，不要超出片段依据：\n${chunk.text.slice(0, 1500)}`)"><Icon name="Sparkles" :size="13" />围绕这个片段提问</button></section></div></AppModal>
+    <AppModal :open="Boolean(readerMaterial)" :title="readerMaterial?.name || '资料阅读'" wide @close="readerMaterial = null"><div class="reader-toolbar"><span><Icon name="FileText" :size="15" />解析文本 · {{ readerMaterial?.chunkCount }} 个片段</span><button class="text-button green" @click="readerMaterial = null; go('workspace')">带着问题去学习<Icon name="ArrowRight" :size="15" /></button></div><div class="reader-content"><section v-for="chunk in readerChunks" :id="`chunk-${chunk.id}`" :key="chunk.id" class="reader-chunk" :class="{ highlighted: chunk.id === highlightId }"><span class="reader-page">{{ readerMaterial?.type === 'PDF' ? `第 ${chunk.page} 页` : '文档片段' }} · {{ chunk.order + 1 }}</span><p>{{ chunk.text }}</p><button v-if="readerMaterial && !supersededIds.has(readerMaterial.id)" class="text-button" @click="readerMaterial = null; submitPrompt(`请帮助我理解以下资料片段，引用来源 [[${chunk.id}]]，不要超出片段依据：\n${chunk.text.slice(0, 1500)}`)"><Icon name="Sparkles" :size="13" />围绕这个片段提问</button></section></div></AppModal>
   </div>
 </template>

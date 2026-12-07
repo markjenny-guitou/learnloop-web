@@ -16,18 +16,20 @@
   overflow-wrap: anywhere;
 }
 
-.lab-card h2,
-.lab-card h3 {
+.lab-card :is(h2, h3, h4, legend) {
   margin: 0;
+  color: #313131;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
-.lab-card h2 { font-size: 1.15rem; }
-.lab-card h3 { font-size: 1rem; }
-.lab-card p { margin: 8px 0; line-height: 1.65; }
-.lab-card label { font-size: .9rem; font-weight: 600; }
-.lab-card select,
-.lab-card input[type="number"],
-.lab-card textarea { width: 100%; }
+.lab-card h2 { font-size: 15px; }
+.lab-card :is(h3, h4, legend) { font-size: 13px; }
+.lab-card p { margin: 8px 0; line-height: 1.8; }
+.lab-card label { font-size: 13px; font-weight: 500; color: #444; }
+.lab-card :is(select, input[type="number"], input[type="text"], textarea) { width: 100%; }
+.lab-card .form-input { font-family: inherit; }
+.lab-card small { font-size: 11px; color: var(--muted); }
 
 .lab-start form,
 .lab-predict {
@@ -40,9 +42,9 @@
 .lab-card details .button { margin-top: 10px; }
 .lab-card label small { font-weight: 400; }
 .lab-card details { padding: 10px 0; border-bottom: 1px solid var(--line, #e6e8e4); }
-.lab-card summary { cursor: pointer; font-weight: 600; }
+.lab-card summary { cursor: pointer; font-weight: 500; }
 .lab-card dd { margin: 0 0 8px; white-space: pre-wrap; }
-.lab-card dt { font-size: .84rem; font-weight: 600; }
+.lab-card dt { font-size: 12px; font-weight: 500; }
 .lab-quote { white-space: pre-wrap; }
 .lab-consent { display: flex; align-items: flex-start; gap: 8px; }
 .lab-consent input { flex: 0 0 auto; margin-top: 3px; }
@@ -54,11 +56,11 @@
 .lab-progress { margin-bottom: 12px; padding-block: 10px; }
 .lab-badge,
 .lab-config {
-  background: #eef4ef;
-  color: #21463a;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
   border-radius: 8px;
   padding: 7px 10px;
-  font-size: .85rem;
+  font-size: 12px;
 }
 
 .lab-replay { margin-top: 14px; }
@@ -85,7 +87,8 @@
 
 .lab-cells li.occupied { background: #dcebe0; color: #193d31; }
 .lab-cells span,
-.lab-cells small { font-family: ui-monospace, monospace; font-size: .7rem; text-align: center; }
+.lab-cells small { font-family: inherit; font-variant-numeric: tabular-nums; font-size: 11px; text-align: center; }
+.lab-cells strong { font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; }
 .lab-cells span { min-height: 1em; }
 .lab-cell-choice { display: grid; gap: 4px; justify-items: center; width: 100%; padding: 6px; border: 0; border-radius: 8px; color: inherit; background: transparent; cursor: pointer; }
 .lab-cell-choice:hover { background: #cfe2d3; }
@@ -109,7 +112,36 @@
   cursor: pointer;
 }
 
+.lab-map-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 16px; margin-top: 14px; }
+.lab-map-nodes { border-inline-start: 2px solid #c9d9ce; padding-inline-start: 12px; }
+.lab-map-concept { color: #21463a; padding-block: 4px 10px; }
+.lab-record[aria-pressed="true"], .lab-map-detail, .lab-comparison li { background: #eef4ef; border-radius: 8px; padding: 10px; }
+.lab-version, .lab-handwriting { margin-top: 16px; }
+.lab-handwriting-frame { position: relative; width: fit-content; max-width: 100%; margin-block: 10px; }
+.lab-handwriting-frame img { display: block; max-width: 100%; max-height: 480px; border-radius: 8px; }
+.lab-handwriting-input > .button { margin-block: 8px; }
+.lab-handwriting fieldset { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; min-width: 0; padding: 10px; border: 1px solid #dce4dd; border-radius: 8px; }
+.lab-handwriting fieldset input { width: 100%; }
+.lab-copy-region { grid-column: 1 / -1; justify-self: start; grid-row: 2; }
+.lab-comparison { margin-top: 12px; }
+.lab-comparison li { margin-bottom: 8px; }
+.lab-comparison li span { margin-inline-start: 8px; }
+
 @media (max-width: 960px) {
   .lab-start,
   .lab-workspace { grid-template-columns: minmax(0, 1fr); }
+  .lab-map-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .lab-handwriting fieldset { grid-template-columns: minmax(0, 1fr); }
+}
+.practice-lab {
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .lab-card h2 { font-size: 14px; }
 }

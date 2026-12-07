@@ -5,6 +5,8 @@ import { db } from '../lib/database'
 import { searchMaterials } from '../lib/retrieval'
 import { requestQuiz } from '../lib/quiz-stream'
 import { uid } from '../../shared/learning'
+import { compareHandwriting } from '../../shared/lab-evidence'
+import type { HandwrittenStep } from '../../shared/lab-observation'
 import {
   LAB_LIMITS, LAB_TARGETS, executeLab, labDecisionSchema, labPredictionSchema,
   labSource, makeLabVariant, validateLabDecision,
@@ -80,14 +82,16 @@ export function usePracticeLab(store: LearningStore) {
 
   async function save(session: LabSession, signal: AbortSignal) {
     const saved = { ...structuredClone(session), revision: session.revision + 1, updatedAt: new Date().toISOString() }
-    await db.transaction('rw', [db.labSessions, db.materials, db.chunks], async () => {
+    await db.transaction('rw', [db.labSessions, db.materials, db.chunks, db.labMaterialVersions], async () => {
       const material = await db.materials.get(session.materialId)
       const previous = await db.labSessions.get(session.id)
+      const replaced = await db.labMaterialVersions.get(session.materialId)
       const sources = [...session.sources, ...session.attempts.flatMap(item => item.search?.sources ?? [])]
       const chunks = await db.chunks.bulkGet(sources.map(source => source.id))
       check(signal)
       if (material?.courseId !== courseId || chunks.some((chunk, i) => !chunk || chunk.documentId !== session.materialId ||
         chunk.courseId !== courseId || labSource(chunk, material).quote !== sources[i]!.quote)) throw new Error('来源资料已更改，请重新准备实验。')
+      if (replaced) throw new Error('当前引用属于旧版资料。请用新版建立实验，旧记录可从学习证据图回看。')
       if ((previous?.revision ?? 0) !== session.revision) throw new Error('这条记录已在其他页面更新，请从实验记录重新打开。')
       await db.labSessions.put(saved)
     })
@@ -102,6 +106,7 @@ export function usePracticeLab(store: LearningStore) {
       proposal.value = undefined
       const material = store.materials.value.find(item => item.id === selected.value)
       if (!material) throw new Error('请先选择一份资料。')
+      if (await db.labMaterialVersions.get(material.id)) throw new Error('这份资料已有新版，请选择新版资料。')
       const target = kind.value
       const chunks = (await db.chunks.where('documentId').equals(material.id).toArray()).filter(chunk => chunk.courseId === courseId)
       check(signal)
@@ -148,6 +153,7 @@ export function usePracticeLab(store: LearningStore) {
       item.explanation = explanation.trim().slice(0, 600)
       item.consultedSource = consultedSource
       item.actual = executeLab(item.config)
+      item.submittedAt = new Date().toISOString()
     })
   }
 
@@ -156,14 +162,15 @@ export function usePracticeLab(store: LearningStore) {
     return updateAttempt('Agent 正在选择下一步', async (item, session, signal) => {
       const material = store.materials.value.find(value => value.id === session.materialId)
       if (!material) throw new Error('实验资料已移除。')
+      if (await db.labMaterialVersions.get(material.id)) throw new Error('当前引用属于旧版资料，请使用新版重新建立实验。')
       do {
         const { decision, model, elapsedMs } = await decide({
           mode: 'guide', config: item.config, prediction: item.prediction!, explanation: item.explanation ?? '',
           sources: session.sources, answers: item.answers, reviewed: item.reviewed, search: item.search,
           decisions: item.trace.length, allowRetest: session.attempts.length === 1,
-          consultedSource: Boolean(item.consultedSource)
+          consultedSource: Boolean(item.consultedSource), handwriting: item.handwriting
         }, signal)
-        if (decision.name === 'proposeExperiment' || decision.name === 'reportMissingMaterial') throw new Error('无效的辅导工具。')
+        if (decision.name === 'proposeExperiment' || decision.name === 'reportMissingMaterial' || decision.name === 'recommendActivity') throw new Error('无效的辅导工具。')
         if (item.trace.some(trace => trace.id === decision.id)) throw new Error('模型返回了重复的工具编号，请重试。')
         const trace: LabTrace = { ...decision, model, elapsedMs }
         item.trace.push(trace)
@@ -203,6 +210,15 @@ export function usePracticeLab(store: LearningStore) {
     const decision = last.value
     if (!pendingReview.value || decision?.name !== 'reviewLabSource') return
     return updateAttempt('正在保存核对记录', item => { item.reviewed.push(decision.input.evidenceId) })
+  }
+
+  function saveHandwriting(rows: HandwrittenStep[]) {
+    if (!attempt.value?.actual) return
+    return updateAttempt('正在保存手写核对', item => {
+      if (rows.length) compareHandwriting(item.config, rows)
+      item.handwriting = rows.length ? rows : undefined
+      consent.value = false
+    })
   }
 
   function retest() {
@@ -245,6 +261,6 @@ export function usePracticeLab(store: LearningStore) {
   return {
     selected, kind, consent, current, proposal, history, busy, progress, error, attempt, last,
     pendingQuestion, pendingReview, canGuide, prepare, accept, submit, guide, answer,
-    markReviewed, retest, open, openSource, stop: () => operation?.abort()
+    markReviewed, saveHandwriting, retest, open, openSource, stop: () => operation?.abort()
   }
 }

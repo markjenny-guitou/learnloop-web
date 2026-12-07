@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import type { LearningStore } from '../composables/useLearning'
 import type { Chunk } from '../../shared/types'
-import { LAB_TARGETS, type LabConfig, type LabPrediction, type LabSource } from '../../shared/practice-lab'
+import { LAB_TARGETS, type LabConfig, type LabKind, type LabPrediction, type LabSource } from '../../shared/practice-lab'
+import { db } from '../lib/database'
+import { compareHandwriting } from '../../shared/lab-evidence'
 
 const props = defineProps<{ store: LearningStore }>()
-const emit = defineEmits<{ navigate: [view: string]; source: [chunk: Chunk] }>()
+const emit = defineEmits<{ navigate: [view: string]; source: [chunk: Chunk]; quiz: [id: string] }>()
 const {
   selected, kind, consent, current, proposal, history, busy, progress, error, attempt, last,
   pendingQuestion, pendingReview, canGuide, prepare, accept, submit, guide, answer,
-  markReviewed, retest, open, openSource, stop
+  markReviewed, saveHandwriting, retest, open, openSource, stop
 } = usePracticeLab(props.store)
-const { materials, ai } = props.store
+const { currentMaterials: materials, ai, modelPending, supersededIds } = props.store
 const statuses = {
   changed: '操作成功', blocked: '操作受阻', found: '找到目标', narrowed: '继续缩小区间', exhausted: '区间已空'
 }
@@ -19,6 +21,7 @@ const actions = {
   offerRetest: '建议变式复测', finishLab: '本轮反馈'
 }
 const state = ref<'before' | 'after'>('before')
+const simulation = ref<HTMLElement>()
 const status = ref<LabPrediction['status']>()
 const first = ref<number>()
 const second = ref<number>()
@@ -26,6 +29,10 @@ const explanation = ref('')
 const response = ref('')
 const activePointer = ref<'first' | 'second'>('first')
 const consultedSource = ref(false)
+const showEvidence = ref(false)
+const showHandwriting = ref(false)
+const savedHandwriting = computed(() => current.value?.attempts.map(run =>
+  run.handwriting ? compareHandwriting(run.config, run.handwriting) : []) ?? [])
 const config = computed(() => attempt.value?.config ?? proposal.value?.attempts[0]?.config)
 const currentRun = computed(() => current.value?.attempts.length ?? 0)
 const initial = computed(() => config.value?.kind === 'queue'
@@ -44,6 +51,7 @@ const reviewSource = computed(() => {
 })
 
 watch([() => current.value?.id, currentRun], () => {
+  showHandwriting.value = false
   state.value = 'before'
   status.value = undefined
   first.value = undefined
@@ -57,6 +65,25 @@ watch(() => attempt.value?.actual, actual => { if (actual) state.value = 'after'
 function sourceClick(source: LabSource) {
   if (current.value && !attempt.value?.actual) consultedSource.value = true
   void openSource(source, chunk => emit('source', chunk))
+}
+async function openEvidenceSource(id: string) {
+  const courseId = props.store.courseId.value
+  const chunk = await db.chunks.get(id)
+  if (props.store.courseId.value !== courseId) return
+  if (chunk?.courseId === courseId) emit('source', chunk)
+  else error.value = '来源资料已移除。'
+}
+function prepareFromEvidence(target: LabKind, materialId?: string) {
+  open()
+  showEvidence.value = false
+  kind.value = target
+  selected.value = materialId ?? ''
+}
+async function replay(next: 'before' | 'after') {
+  state.value = next
+  await nextTick()
+  simulation.value?.focus()
+  simulation.value?.scrollIntoView({ block: 'nearest' })
 }
 function recordSource(event: Event) {
   if ((event.target as HTMLDetailsElement).open && !attempt.value?.actual) consultedSource.value = true
@@ -91,7 +118,10 @@ function occupied(index: number, value: LabConfig, start: number, end: number) {
   <div class="practice-lab">
     <div class="page-heading">
       <div><h1>理解验证</h1><p>先预测下一步，再运行实验。用操作结果和讲义核对你的解释。</p></div>
-      <button v-if="current" class="button secondary" type="button" :disabled="!!busy" @click="open()">新建实验</button>
+      <div class="lab-replay">
+        <button class="button secondary" type="button" :aria-pressed="showEvidence" :disabled="!!busy" @click="showEvidence = !showEvidence">{{ showEvidence ? '返回实验' : '学习证据图' }}</button>
+        <button v-if="current && !showEvidence" class="button secondary" type="button" :disabled="!!busy" @click="open()">新建实验</button>
+      </div>
     </div>
     <p v-if="error" class="agent-error" role="alert">{{ error }}</p>
     <div v-if="busy" class="lab-progress" role="status">
@@ -99,24 +129,28 @@ function occupied(index: number, value: LabConfig, start: number, end: number) {
       <button v-if="busy.includes('Agent') || busy.includes('查找') || busy.includes('提取')" class="button secondary" type="button" @click="stop">停止</button>
     </div>
 
-    <div v-if="!current" class="lab-start">
+    <LazyLabEvidenceMap v-if="showEvidence" :store="store" :disabled="!!busy"
+      @open="open($event); showEvidence = false" @quiz="emit('quiz', $event)"
+      @source="openEvidenceSource" @prepare="prepareFromEvidence" />
+
+    <div v-else-if="!current" class="lab-start">
       <form class="lab-card" @submit.prevent="prepare">
         <h2>准备实验</h2>
         <p v-if="!materials.length">先上传一份包含实验初始状态和操作约定的讲义。</p>
         <button v-if="!materials.length" type="button" class="button dark" @click="emit('navigate', 'materials')">前往我的资料</button>
         <template v-else>
           <label for="lab-material">来源资料</label>
-          <select id="lab-material" v-model="selected" :disabled="!!busy">
+          <select class="form-input" id="lab-material" v-model="selected" :disabled="!!busy">
             <option value="" disabled>请选择一份资料</option>
             <option v-for="item in materials" :key="item.id" :value="item.id">{{ item.name }}</option>
           </select>
           <label for="lab-kind">实验类型</label>
-          <select id="lab-kind" v-model="kind" :disabled="!!busy">
+          <select class="form-input" id="lab-kind" v-model="kind" :disabled="!!busy">
             <option value="queue">{{ LAB_TARGETS.queue.label }} · 预留空位</option>
             <option value="binary">{{ LAB_TARGETS.binary.label }} · 闭区间</option>
           </select>
-          <button v-if="!ai.configured" class="button secondary" type="button" @click="emit('navigate', 'settings')">前往设置连接模型</button>
-          <label v-else class="lab-consent"><input v-model="consent" type="checkbox" :disabled="!!busy"> 同意发送所选资料的相关片段给模型</label>
+          <button v-if="!ai.configured && !modelPending" class="button secondary" type="button" @click="emit('navigate', 'settings')">前往设置连接模型</button>
+          <p v-else-if="modelPending" role="status">正在检查模型配置…</p><label v-else class="lab-consent"><input v-model="consent" type="checkbox" :disabled="!!busy"> 同意发送所选资料的相关片段给模型</label>
           <button class="button dark" type="submit" :disabled="!selected || !consent || !ai.configured || !!busy">从资料准备实验</button>
         </template>
       </form>
@@ -141,12 +175,13 @@ function occupied(index: number, value: LabConfig, start: number, end: number) {
     </div>
 
     <div v-else-if="attempt && config" class="lab-workspace">
-      <section class="lab-card lab-simulation" aria-labelledby="lab-simulation-title">
+      <section ref="simulation" class="lab-card lab-simulation" tabindex="-1" aria-labelledby="lab-simulation-title">
         <div class="lab-card-head">
           <h2 id="lab-simulation-title">{{ current.title }}</h2>
           <span class="lab-badge">{{ currentRun > 1 ? '变式复测' : '首次验证' }}</span>
         </div>
         <p class="lab-config">{{ description(config) }}</p>
+        <p v-if="supersededIds.has(current.materialId)" class="form-help">历史版本记录。使用新版资料开始新实验。</p>
         <p v-if="currentRun > 1">本轮调整了{{ config.kind === 'queue' ? '初始 rear' : '目标值' }}。请先提交新的预测。</p>
         <div v-if="attempt.actual" class="lab-replay" aria-label="实验回放">
           <button class="button secondary" type="button" :aria-pressed="state === 'before'" @click="state = 'before'">初始状态</button>
@@ -166,16 +201,16 @@ function occupied(index: number, value: LabConfig, start: number, end: number) {
           <h3>预测执行结果</h3>
           <p>当前选择 {{ config.kind === 'queue' ? (activePointer === 'first' ? 'front' : 'rear') : (activePointer === 'first' ? 'left' : 'right') }}。可点击数组下标，也可直接输入。</p>
           <label for="lab-status">操作结果</label>
-          <select id="lab-status" v-model="status" required>
+          <select class="form-input" id="lab-status" v-model="status" required>
             <option :value="undefined" disabled>选择结果</option>
             <option v-for="value in options" :key="value" :value="value">{{ statuses[value] }}</option>
           </select>
           <div class="lab-pointers">
-            <label>{{ config.kind === 'queue' ? '操作后的 front' : '执行后的 left' }}<input v-model.number="first" type="number" min="0" :max="config.kind === 'queue' ? config.size - 1 : config.values.length" step="1" required @focus="activePointer = 'first'"></label>
-            <label>{{ config.kind === 'queue' ? '操作后的 rear' : '执行后的 right' }}<input v-model.number="second" type="number" :min="config.kind === 'queue' ? 0 : -1" :max="(config.kind === 'queue' ? config.size : config.values.length) - 1" step="1" required @focus="activePointer = 'second'"></label>
+            <label>{{ config.kind === 'queue' ? '操作后的 front' : '执行后的 left' }}<input v-model.number="first" type="number" class="form-input" min="0" :max="config.kind === 'queue' ? config.size - 1 : config.values.length" step="1" required @focus="activePointer = 'first'"></label>
+            <label>{{ config.kind === 'queue' ? '操作后的 rear' : '执行后的 right' }}<input v-model.number="second" type="number" class="form-input" :min="config.kind === 'queue' ? 0 : -1" :max="(config.kind === 'queue' ? config.size : config.values.length) - 1" step="1" required @focus="activePointer = 'second'"></label>
           </div>
           <label for="lab-explanation">你是怎么判断的？ <small>选填</small></label>
-          <textarea id="lab-explanation" v-model="explanation" rows="2" maxlength="600" />
+          <textarea class="form-input" id="lab-explanation" v-model="explanation" rows="2" maxlength="600" />
           <button class="button dark" type="submit" :disabled="!!busy">提交预测并执行</button>
         </form>
         <div v-else-if="attempt.prediction" class="lab-result">
@@ -195,12 +230,12 @@ function occupied(index: number, value: LabConfig, start: number, end: number) {
         <template v-if="attempt.actual">
           <form v-if="pendingQuestion && last?.name === 'askLearner'" class="lab-predict" @submit.prevent="answer(response)">
             <label for="lab-response">{{ last.input.question }}</label>
-            <textarea id="lab-response" v-model="response" maxlength="600" rows="3" required />
+            <textarea class="form-input" id="lab-response" v-model="response" maxlength="600" rows="3" required />
             <button class="button dark" type="submit" :disabled="!!busy || !response.trim()">保存解释</button>
           </form>
           <button v-if="pendingReview" class="button secondary" type="button" :disabled="!!busy" @click="markReviewed">我已核对这段原文</button>
           <div v-if="canGuide && ai.configured" class="lab-predict">
-            <label class="lab-consent"><input v-model="consent" type="checkbox" :disabled="!!busy"> 同意发送本次预测、解释及相关原文给模型</label>
+            <label class="lab-consent"><input v-model="consent" type="checkbox" :disabled="!!busy"> 同意发送本次预测、解释、已确认的手写步骤及相关原文给模型</label>
             <button class="button dark" type="button" :disabled="!!busy || !consent" @click="guide">请 Agent 选择下一步</button>
           </div>
           <p v-if="!ai.configured">已保存本地执行结果。连接模型后可继续辅导。</p>
@@ -210,6 +245,15 @@ function occupied(index: number, value: LabConfig, start: number, end: number) {
           <button v-if="currentRun === 1" class="button secondary" type="button" :disabled="!!busy || pendingQuestion || pendingReview" @click="retest">开始变式复测</button>
         </template>
       </aside>
+
+      <section v-if="attempt.actual" class="lab-card lab-evidence">
+        <div class="lab-card-head">
+          <h2>手写过程核对</h2>
+          <button class="button secondary" type="button" :aria-expanded="showHandwriting" @click="showHandwriting = !showHandwriting">{{ showHandwriting ? '收起' : attempt.handwriting ? '查看核对' : '上传手写步骤' }}</button>
+        </div>
+        <LazyLabHandwriting v-if="showHandwriting" :key="`${current.id}:${currentRun}`" :config="attempt.config"
+          :saved="attempt.handwriting" :configured="ai.configured && Boolean(ai.visionModel)" :disabled="!!busy" @save="saveHandwriting" @replay="replay" />
+      </section>
 
       <section class="lab-card lab-evidence" aria-labelledby="lab-evidence-title">
         <h2 id="lab-evidence-title">学习证据</h2>
@@ -221,6 +265,12 @@ function occupied(index: number, value: LabConfig, start: number, end: number) {
           <dl v-if="run.prediction && run.actual"><dt>预测</dt><dd>{{ outcome(run.prediction) }}</dd><dt>执行</dt><dd>{{ outcome(run.actual) }}</dd></dl>
           <p v-if="run.explanation">解释：{{ run.explanation }}</p>
           <p v-if="run.consultedSource">预测前查看过实验页原文。</p>
+          <ul v-if="savedHandwriting[index]?.length" class="lab-trace">
+            <li v-for="step in savedHandwriting[index]?.filter(item => item.row)" :key="step.key">
+              <strong>{{ step.label }} · {{ step.status === 'difference' ? '有差异' : '一致' }}</strong>
+              <p>{{ step.row?.transcription }}</p>
+            </li>
+          </ul>
           <ol v-if="run.trace.length" class="lab-trace">
             <li v-for="trace in run.trace" :key="trace.id">
               <strong>{{ actions[trace.name] }}</strong>
@@ -239,4 +289,4 @@ function occupied(index: number, value: LabConfig, start: number, end: number) {
   </div>
 </template>
 
-<style scoped src="../assets/practice-lab.css"></style>
+<style src="../assets/practice-lab.css"></style>

@@ -30,10 +30,10 @@ export function useQuiz(store: LearningStore) {
       const parent=followUp?await db.quizzes.get(followUp.sessionId):undefined
       if(followUp && (!followUp.studiedAt || !Number.isFinite(Date.parse(followUp.studiedAt)) || Date.parse(followUp.studiedAt)>Date.now()+60000))throw new Error('请先核对原文并确认补学，再生成关联复测')
       if(followUp && (!parent || parent.courseId!==id || parent.status!=='submitted' || !followUp.questionIds.length || followUp.questionIds.some(qid=>!parent.diagnosis?.items.some(item=>item.questionId===qid && item.category!=='暂无法判断') || parent.disputed.includes(qid))))throw new Error('原诊断已失效或存在异议，请重新诊断后再复测')
-      const materials=await db.materials.where('courseId').equals(id).toArray()
+      const materials=store.currentMaterials.value
       if(documentIds.some(doc=>!materials.some(m=>m.id===doc)))throw new Error('所选资料已失效，请重新选择')
       phase.value='筛选资料依据'
-      const chunks=(await db.chunks.where('courseId').equals(id).toArray()).filter(c=>documentIds.includes(c.documentId))
+      const chunks=(await store.getChunks()).filter(c=>documentIds.includes(c.documentId))
       const report=settings.target.trim()?await searchMaterials(chunks,settings.target,store.ai.value,{signal,limit:10,rerank:Boolean(store.ai.value.rerankModel)}):undefined
       const sources=selectQuizSources(chunks,documentIds,settings.target,Object.fromEntries(materials.map(m=>[m.id,m.name])),undefined,store.ai.value.embeddingModel,preferredIds,report?.results.map(r=>r.chunk))
       if(!sources.length)throw new Error('当前资料没有匹配目标的有效文本，请调整目标或补充资料')
@@ -44,10 +44,11 @@ export function useQuiz(store: LearningStore) {
       if(parent && result.questions.some(q=>parent.questions.some(old=>old.stem.replace(/\s/g,'')===q.stem.replace(/\s/g,''))))throw new Error('复测题目重复了原题，未保存，请重新生成')
       const session:QuizSession={id:uid(),courseId:id,createdAt:new Date().toISOString(),settings:{...settings},sources,questions:result.questions.map(q=>({...q,id:uid()})),answers:{},reviews:{},disputed:[],linkedDocuments:[],status:'answering',note:result.note}
       if(followUp)session.followUp={...followUp,questionIds:[...followUp.questionIds]}
-      await db.transaction('rw',[db.materials,db.quizzes],async()=>{
+      await db.transaction('rw',[db.materials,db.quizzes,db.labMaterialVersions],async()=>{
         requireCurrent(signal,id)
         const ids=await db.materials.where('courseId').equals(id).primaryKeys()
-        if(documentIds.some(doc=>!ids.includes(doc)))throw new Error('生成期间资料发生变化，请重新出题')
+        const versions=await db.labMaterialVersions.where('courseId').equals(id).toArray()
+        if(documentIds.some(doc=>!ids.includes(doc) || versions.some(version=>version.previousId===doc)))throw new Error('生成期间资料发生变化，请重新出题')
         if(followUp){const currentParent=await db.quizzes.get(followUp.sessionId);if(!currentParent?.diagnosis || followUp.questionIds.some(qid=>currentParent.disputed.includes(qid) || !currentParent.diagnosis?.items.some(item=>item.questionId===qid)))throw new Error('生成期间诊断已变化，未保存复测')}
         await db.quizzes.add(session)
       })

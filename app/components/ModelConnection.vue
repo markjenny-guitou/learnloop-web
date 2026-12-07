@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AIConfig, AIConnectionCheck } from '../../shared/types'
 
-const props = defineProps<{ config: AIConfig }>()
+const props = defineProps<{ config: AIConfig; pending?: boolean }>()
 const emit = defineEmits<{ refresh: [config: AIConfig] }>()
 const checking = ref(false)
 const result = ref<AIConnectionCheck | null>(null)
@@ -14,7 +14,7 @@ async function check() {
   checking.value = true; error.value = ''; result.value = null
   abort = new AbortController()
   try {
-    const config = await $fetch<AIConfig>('/api/ai/status', { signal: abort.signal })
+    const config = await $fetch<AIConfig>('/api/ai/status', { signal: abort.signal, timeout: 5000, retry: 0 })
     emit('refresh', config)
     if (!config.configured) { error.value = '请先在本地 .env 中填写 API Key，并重启服务。'; return }
     result.value = await $fetch<AIConnectionCheck>('/api/ai/check', { method: 'POST', signal: abort.signal, timeout: 40000, retry: 0 })
@@ -30,7 +30,7 @@ onBeforeUnmount(() => abort?.abort())
 
 <template>
   <section class="panel settings-panel model-connection">
-    <div class="section-title"><h2><Icon name="Sparkles" :size="19" />AI 模型连接</h2><span class="status-badge" :class="{ semantic: verified }"><i />{{ verified ? '连接测试通过' : config.configured ? '已配置 · 待验证' : '尚未配置密钥' }}</span></div>
+    <div class="section-title"><h2><Icon name="Sparkles" :size="19" />AI 模型连接</h2><span class="status-badge" :class="{ semantic: verified }"><i />{{ pending ? '正在检查配置' : verified ? '连接测试通过' : config.configured ? '已配置 · 待验证' : '尚未配置密钥' }}</span></div>
     <p>统一连接模型服务，开启资料答疑、智慧出题和语义检索。密钥由服务端管理。</p>
     <div class="setting-row"><span>服务商</span><strong>{{ config.provider || '兼容模型服务' }}</strong></div>
     <div class="setting-row"><span>答疑与出题</span><strong class="model-id">{{ config.model || '未设置' }}</strong></div>

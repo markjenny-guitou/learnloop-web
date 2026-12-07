@@ -59,7 +59,7 @@ async function save(){
 watch([transcription,observations,target,selected],()=>clearCheck(),{deep:true,flush:'sync'})
 watch(activeId,()=>{crop.value=undefined;focused.value=''},{flush:'sync'})
 watch(()=>props.store.courseId.value,()=>{clearRecognition();images.value=[];activeId.value='';selected.value=[];source.value=undefined;target.value='';error.value=''})
-watch(()=>props.store.materials.value.map(m=>m.id).join('|'),()=>{stop();selected.value=selected.value.filter(id=>props.store.materials.value.some(m=>m.id===id));clearCheck();source.value=undefined})
+watch(()=>props.store.currentMaterials.value.map(m=>m.id).join('|'),()=>{stop();selected.value=selected.value.filter(id=>props.store.currentMaterials.value.some(m=>m.id===id));clearCheck();source.value=undefined})
 onBeforeUnmount(()=>{disposed=true;stop()})
 </script>
 <template>
@@ -82,7 +82,7 @@ onBeforeUnmount(()=>{disposed=true;stop()})
       <label class="field-label" for="image-observations">图表与视觉关系</label><textarea id="image-observations" v-model="observations" class="form-input" rows="3" maxlength="3000" :disabled="locked"/>
       <p v-if="uncertainty" class="research-notice">识别不确定项：{{uncertainty}}</p>
       <label class="field-label" for="image-target">核对目标（选填）</label><input id="image-target" v-model="target" class="form-input" maxlength="300" :disabled="locked" placeholder="输入希望在资料中查证的内容"/>
-      <label class="field-label" for="image-materials">限定资料范围</label><select id="image-materials" v-model="selected" multiple class="form-input lab-sources" :disabled="locked"><option v-for="m in store.materials.value" :key="m.id" :value="m.id">{{m.name}}</option></select>
+      <label class="field-label" for="image-materials">限定资料范围</label><select id="image-materials" v-model="selected" multiple class="form-input lab-sources" :disabled="locked"><option v-for="m in store.currentMaterials.value" :key="m.id" :value="m.id">{{m.name}}</option></select>
       <label class="research-check"><input v-model="confirmed" type="checkbox" :disabled="locked || !confirmedText.trim() || !recognizedIds.length"/>我已核对识别结果，并确认所选资料可发送给模型用于查证</label><button class="button secondary" :disabled="locked || !confirmed || !selected.length" @click="findSources">检索核对依据</button>
       <template v-if="sources.length"><p class="form-help">已检索 {{sources.length}} 个片段。图文查证将同时观察本轮确认画面与资料，不只核验转写文字。</p><MultimodalComparison :key="revision" :images="checkedImages" :text="confirmedText" :anchors="anchors" :sources="sources" :question="target" :config="store.ai.value" @focus="focus" @source="id=>source=sources.find(s=>s.id===id)" @report="onReport" @busy="comparing=$event"/></template>
       <button v-if="comparison" class="button secondary" :disabled="locked || saved" @click="save"><Icon name="StickyNote" :size="15"/>{{saved?'研学记录已保存':'保存研学记录到笔记'}}</button><p v-if="comparison" class="form-help">仅保存确认文字、定位坐标、辅助结论与引文；不保存原图，不自动生成成绩或修改学习计划。</p>

@@ -116,6 +116,12 @@ svg { stroke-width: 1.65; }
 .panel, .focus-card, .stat-card { border-radius: var(--radius); border: 1px solid var(--line); box-shadow: 0 1px 2px #00000002; }
 .panel { padding: 26px; }
 .section-title h2 { font-size: 15px; font-weight: 600; color: #313131; gap: 9px; }
+.upload-results { margin-bottom: 16px; overflow-wrap: anywhere; }
+.upload-results ul { padding: 0; margin: 14px 0; list-style: none; }
+.upload-results li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.upload-results li span { color: var(--muted); }
+.upload-results li .upload-failure { color: var(--negative); }
+.file-name-button .material-version-label { color: var(--accent-deep); }
 .section-title { gap: 12px; }
 .title-line { background: var(--accent); }
 .count-pill, .quiet-tag, .beta-tag { border-color: #e7e7e7; background: #f6f6f6; color: #6c6c6c; border-radius: 6px; font-size: 10px; letter-spacing: .03em; }

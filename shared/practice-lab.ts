@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Chunk, Material } from './types'
+import { handwritingSchema, learningObservationSchema, nextActivitySchema, resolveNextActivity, type HandwrittenStep } from './lab-observation'
 
 export const LAB_LIMITS = { decisions: 3, candidates: 6, quotes: 2600 } as const
 export const LAB_TARGETS = {
@@ -85,6 +86,7 @@ export const labTools = {
   askLearner: z.object({ question: text(280), reason: text(260) }).strict(),
   reviewLabSource: z.object({ evidenceId: sourceId, reason: text(260) }).strict(),
   offerRetest: z.object({ reason: text(260) }).strict(),
+  recommendActivity: nextActivitySchema,
   finishLab: z.object({ reason: text(260) }).strict()
 }
 
@@ -93,10 +95,10 @@ const call = <Name extends keyof typeof labTools>(name: Name) => z.object({
 }).strict()
 export const labDecisionSchema = z.discriminatedUnion('name', [
   call('proposeExperiment'), call('reportMissingMaterial'), call('searchLabSource'),
-  call('askLearner'), call('reviewLabSource'), call('offerRetest'), call('finishLab')
+  call('askLearner'), call('reviewLabSource'), call('offerRetest'), call('finishLab'), call('recommendActivity')
 ])
 export type LabDecision = z.infer<typeof labDecisionSchema>
-export type LabTrace = Exclude<LabDecision, { name: 'proposeExperiment' } | { name: 'reportMissingMaterial' }> & {
+export type LabTrace = Exclude<LabDecision, { name: 'proposeExperiment' | 'reportMissingMaterial' | 'recommendActivity' }> & {
   model: string
   elapsedMs: number
   matches?: number
@@ -109,10 +111,12 @@ export interface LabAttempt {
   prediction?: LabPrediction
   explanation?: string
   actual?: LabPrediction
+  submittedAt?: string
   answers: Array<{ question: string; response: string }>
   trace: LabTrace[]
   reviewed: string[]
   consultedSource?: boolean
+  handwriting?: HandwrittenStep[]
   search?: z.infer<typeof labSearchSchema>
 }
 export interface LabSession {
@@ -139,12 +143,16 @@ export const labRequestSchema = z.discriminatedUnion('mode', [
     sources: z.array(labSourceSchema).min(1).max(LAB_LIMITS.candidates)
   }).strict(),
   z.object({
+    mode: z.literal('recommend'), observations: z.array(learningObservationSchema).min(1).max(12)
+  }).strict(),
+  z.object({
     mode: z.literal('guide'), config: labConfigSchema, prediction: labPredictionSchema,
     explanation: z.string().trim().max(600), sources: z.array(labSourceSchema).min(1).max(LAB_LIMITS.candidates),
     answers: z.array(z.object({ question: text(280), response: text(600) }).strict()).max(LAB_LIMITS.decisions),
     decisions: z.number().int().min(0).max(LAB_LIMITS.decisions - 1),
     allowRetest: z.boolean(), reviewed: z.array(sourceId).max(LAB_LIMITS.candidates),
     consultedSource: z.boolean(),
+    handwriting: handwritingSchema.optional(),
     search: labSearchSchema.optional()
   }).strict()
 ])
@@ -158,6 +166,11 @@ export function validateLabDecision(raw: unknown, request: LabRequest): LabDecis
       labConfigIsExecutable(decision.input.config) &&
       new Set(decision.input.evidenceIds).size === decision.input.evidenceIds.length &&
       decision.input.evidenceIds.every(id => request.sources.some(source => source.id === id))) return decision
+  } else if (request.mode === 'recommend') {
+    if (decision.name === 'recommendActivity') {
+      resolveNextActivity(decision.input, request.observations)
+      return decision
+    }
   } else {
     if (decision.name === 'searchLabSource' && !request.search && request.decisions < LAB_LIMITS.decisions - 1) return decision
     if (decision.name === 'askLearner' && request.decisions < LAB_LIMITS.decisions - 1 &&

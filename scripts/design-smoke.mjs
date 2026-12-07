@@ -45,10 +45,9 @@ const inspectContrast = () => {
 }
 try {
   await page.goto('http://127.0.0.1:3000/', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByText('正在打开你的学习空间', { exact: true })).toBeVisible()
-  releaseStatus()
   await settled('overview')
-  checks.push('真实初始化阶段显示骨架，完成后展示数据')
+  releaseStatus()
+  checks.push('模型状态请求等待期间，本地工作台可先显示')
   for (const [view, label] of views) {
     if (view !== 'overview') await page.getByRole('button', { name: label, exact: true }).click()
     await settled(view)

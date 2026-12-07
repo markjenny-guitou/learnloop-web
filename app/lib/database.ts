@@ -3,6 +3,7 @@ import type { Course, Material, Chunk, Task, Note, LearningEvent, PlanAdjustment
 import type { QuizSession } from '../../shared/quiz'
 import type { RetrievalCase } from '../../shared/evaluation'
 import type { LabSession } from '../../shared/practice-lab'
+import type { LabMaterialVersion } from '../../shared/lab-evidence'
 
 class LearningDatabase extends Dexie {
   courses!: Table<Course, string>
@@ -15,6 +16,7 @@ class LearningDatabase extends Dexie {
   quizzes!: Table<QuizSession, string>
   evaluations!: Table<RetrievalCase, string>
   labSessions!: Table<LabSession, string>
+  labMaterialVersions!: Table<LabMaterialVersion, string>
   constructor() {
     super('learnloop-v1')
     this.version(1).stores({
@@ -25,6 +27,7 @@ class LearningDatabase extends Dexie {
     this.version(3).stores({ quizzes: 'id,courseId,createdAt,status' })
     this.version(4).stores({ evaluations: 'id,courseId,createdAt' })
     this.version(5).stores({ labSessions: 'id,courseId,materialId,updatedAt' })
+    this.version(6).stores({ labMaterialVersions: 'previousId,courseId,replacementId' })
   }
 }
 export const db = new LearningDatabase()

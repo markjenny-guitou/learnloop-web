@@ -34,7 +34,7 @@ watch(report, () => { source.value = undefined })
           <legend class="field-label">授权资料范围 <span>{{selected.length}} / 12</span></legend>
           <label v-for="material in store.materials.value" :key="material.id" class="research-check">
             <input v-model="selected" type="checkbox" :value="material.id" :disabled="!selected.includes(material.id) && selected.length>=12"/>
-            <span>{{material.name}}<small>{{material.chunkCount}} 个片段</small></span>
+            <span>{{material.name}}{{ store.supersededIds.value.has(material.id) ? ' · 历史版本' : '' }}<small>{{material.chunkCount}} 个片段</small></span>
           </label>
           <p v-if="!store.materials.value.length" class="muted">请先到“我的资料”上传自己的资料。</p>
         </fieldset>

@@ -3,16 +3,29 @@ import { uid, today, makeLocalPlan, validateDraft } from '../../shared/learning'
 import { db, removeMaterial } from '../lib/database'
 import { importMaterial, indexMaterial } from '../lib/materials'
 import type { FollowUp } from '../../shared/investigation'
+import type { LabMaterialVersion } from '../../shared/lab-evidence'
+
+export const MAX_UPLOAD_FILES = 8
+interface UploadResult {
+  file: File
+  state: 'saved' | 'local' | 'failed'
+  message: string
+}
 
 export function useLearning() {
   const ready = ref(false)
   const courses = ref<Course[]>([])
   const courseId = ref('')
   const materials = ref<Material[]>([])
+  const materialVersions = ref<LabMaterialVersion[]>([])
+  const supersededIds = computed(() => new Set(materialVersions.value.map(link => link.previousId)))
+  const currentMaterials = computed(() => materials.value.filter(material => !supersededIds.value.has(material.id)))
   const tasks = ref<Task[]>([])
   const notes = ref<Note[]>([])
   const events = ref<LearningEvent[]>([])
   const ai = ref<AIConfig>({ configured: false, model: '', embeddingModel: '' })
+  const modelPending = ref(true)
+  const uploadResults = shallowRef<UploadResult[]>([])
   const status = ref('')
   const busy = ref(false)
   const error = ref('')
@@ -27,6 +40,30 @@ export function useLearning() {
   let toastTimer: ReturnType<typeof setTimeout>
   let refreshVersion = 0
   let loadingPreferences = false
+  let modelRequest: AbortController | undefined
+
+  function setModelConfig(config: AIConfig) {
+    modelRequest?.abort()
+    modelRequest = undefined
+    ai.value = config
+    modelPending.value = false
+  }
+
+  async function loadModelConfig() {
+    const request = new AbortController()
+    modelRequest = request
+    try {
+      const config = await $fetch<AIConfig>('/api/ai/status', { signal: request.signal, timeout: 5000, retry: 0 })
+      if (modelRequest === request) ai.value = config
+    } catch { /* Local features remain available if the model status request fails. */ }
+    finally {
+      if (modelRequest === request) {
+        modelRequest = undefined
+        modelPending.value = false
+      }
+    }
+  }
+  onBeforeUnmount(() => { modelRequest?.abort(); clearTimeout(toastTimer) })
 
   async function loadPreferences() {
     loadingPreferences = true
@@ -54,12 +91,13 @@ export function useLearning() {
   async function refresh() {
     const version = ++refreshVersion
     const id = courseId.value
-    const result = await Promise.all([db.materials.where('courseId').equals(id).toArray(), db.tasks.where('courseId').equals(id).toArray(), db.notes.where('courseId').equals(id).toArray(), db.events.where('courseId').equals(id).toArray()])
+    const result = await Promise.all([db.materials.where('courseId').equals(id).toArray(), db.tasks.where('courseId').equals(id).toArray(), db.notes.where('courseId').equals(id).toArray(), db.events.where('courseId').equals(id).toArray(), db.labMaterialVersions.where('courseId').equals(id).toArray()])
     if (version !== refreshVersion) return
     materials.value = result[0].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     tasks.value = result[1].sort((a, b) => a.date.localeCompare(b.date))
     notes.value = result[2].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     events.value = result[3].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    materialVersions.value = result[4]
   }
   async function initialize() {
     try {
@@ -72,14 +110,15 @@ export function useLearning() {
       courseId.value = courses.value.find(c => c.id === saved)?.id ?? courses.value[0]!.id
       await loadPreferences()
       await refresh()
-      ai.value = await $fetch<AIConfig>('/api/ai/status').catch(() => ({ configured: false, model: '', embeddingModel: '' }))
       ready.value = true
+      void loadModelConfig()
     } catch { error.value = '无法打开浏览器本地存储。请检查浏览器设置或退出隐私模式后重试。' }
   }
   async function switchCourse(id: string) {
     if (busy.value) { notify('请等待当前资料处理完成。'); return }
     if (!courses.value.some(c => c.id === id)) return
     courseId.value = id; localStorage.setItem('learnloop-course', id)
+    uploadResults.value = []
     draft.value = []; await loadPreferences(); await refresh()
   }
   async function addCourse(name: string) {
@@ -87,21 +126,39 @@ export function useLearning() {
     const item = { id: uid(), name: name.trim().slice(0, 40), createdAt: new Date().toISOString() }
     await db.courses.add(item); courses.value.push(item); await switchCourse(item.id); notify('新的学习空间已创建')
   }
-  async function upload(files: File[]) {
-    if (busy.value) return
+  async function upload(files: File[], cloudAuthorized = false) {
+    if (busy.value || !ready.value || !files.length) return
+    if (files.length > MAX_UPLOAD_FILES) { error.value = `一次最多添加 ${MAX_UPLOAD_FILES} 份资料，请分批上传。`; return }
     busy.value = true; error.value = ''
     const id = courseId.value
+    const model = cloudAuthorized && ai.value.configured ? ai.value.embeddingModel : ''
+    const results: UploadResult[] = []
+    uploadResults.value = []
     try {
-      for (const file of files.slice(0, 8)) {
-        const material = await importMaterial(file, id, text => { status.value = text })
-        await refresh()
-        if (ai.value.configured) {
-          try { await indexMaterial(material, ai.value.embeddingModel, text => { status.value = text }) }
-          catch { error.value = '资料已保存。语义索引建立失败，当前仍可使用关键词检索，可稍后重新索引。' }
+      for (const [index, file] of files.entries()) {
+        const report = (text: string) => { status.value = `${index + 1}/${files.length} · ${file.name} · ${text}` }
+        let material
+        try { material = await importMaterial(file, id, report) }
+        catch (cause) {
+          results.push({ file, state: 'failed', message: cause instanceof Error ? cause.message : '导入失败。' })
+          continue
         }
+        if (model) {
+          try { await indexMaterial(material, model, report) }
+          catch {
+            results.push({ file, state: 'local', message: '已保存，语义索引未完成。可在资料列表重建索引。' })
+            error.value = '资料已保存。语义索引建立失败，当前仍可使用关键词检索，可稍后重新索引。'
+            continue
+          }
+        }
+        results.push({ file, state: 'saved', message: model ? '已添加并建立语义索引' : '已添加到本地资料' })
       }
-      await refresh(); notify('资料已添加到你的学习空间')
-    } catch (err) { error.value = err instanceof Error ? err.message : '导入失败，请重试。' }
+      uploadResults.value = results
+      await refresh()
+      const failed = results.filter(item => item.state === 'failed').length
+      if (failed) error.value = `已添加 ${results.length - failed} 份，${failed} 份导入失败。请在「我的资料」查看原因。`
+      else notify('资料已添加到你的学习空间')
+    } catch { error.value = '无法刷新资料列表，请重新打开「我的资料」。' }
     finally { busy.value = false; status.value = '' }
   }
   async function reindex(material: Material) {
@@ -119,11 +176,11 @@ export function useLearning() {
     }); await refresh()
   }
   function localDraft() {
-    draft.value = makeLocalPlan(materials.value, dailyMinutes.value, planDays.value)
+    draft.value = makeLocalPlan(currentMaterials.value, dailyMinutes.value, planDays.value)
     draftReason.value = '按资料轮换、每日可用时间和规划天数生成。本地规则草案，未调用 AI。'
   }
   async function acceptDraft() {
-    if (!validateDraft(draft.value, materials.value, dailyMinutes.value)) { notify('请检查资料、日期与每日时间预算'); return }
+    if (!validateDraft(draft.value, currentMaterials.value, dailyMinutes.value)) { notify('请检查现行资料、日期与每日时间预算'); return }
     const existing = tasks.value.filter(t => !t.done)
     for (const date of new Set(draft.value.map(t => t.date))) {
       const total = [...existing.filter(t => t.date === date), ...draft.value.filter(t => t.date === date)].reduce((sum, t) => sum + t.minutes, 0)
@@ -142,10 +199,19 @@ export function useLearning() {
     await db.notes.add({ id: uid(), courseId: courseId.value, title: title.trim() || '学习笔记', body, sources, createdAt: new Date().toISOString() }); await refresh(); notify('笔记已保存')
   }
   async function deleteNote(id: string) { await db.notes.delete(id); await refresh(); notify('笔记已删除') }
-  async function getChunks(): Promise<Chunk[]> { return db.chunks.where('courseId').equals(courseId.value).toArray() }
+  async function getChunks(includeSuperseded = false): Promise<Chunk[]> {
+    const id = courseId.value
+    return db.transaction('r', [db.chunks, db.labMaterialVersions], async () => {
+      const chunks = await db.chunks.where('courseId').equals(id).toArray()
+      if (includeSuperseded) return chunks
+      const versions = await db.labMaterialVersions.where('courseId').equals(id).toArray()
+      const old = new Set(versions.map(version => version.previousId))
+      return chunks.filter(chunk => !old.has(chunk.documentId))
+    })
+  }
   async function recordFocus(minutes: number, id: string) {
     await db.events.add({ id: uid(), courseId: id, type: 'focus', label: '完成一次专注', minutes, createdAt: new Date().toISOString() }); await refresh(); notify('本次专注已记录')
   }
-  return { ready, courses, courseId, course, materials, tasks, notes, events, ai, busy, status, error, toast, dailyMinutes, planDays, goal, draft, draftReason, practiceProposal, completed, todayTasks, focusMinutes, initialize, refresh, switchCourse, addCourse, upload, reindex, deleteMaterial, toggleTask, localDraft, acceptDraft, removeTask, feedback, saveNote, deleteNote, getChunks, recordFocus, notify }
+  return { ready, courses, courseId, course, materials, materialVersions, supersededIds, currentMaterials, tasks, notes, events, ai, modelPending, setModelConfig, busy, status, error, toast, uploadResults, dailyMinutes, planDays, goal, draft, draftReason, practiceProposal, completed, todayTasks, focusMinutes, initialize, refresh, switchCourse, addCourse, upload, reindex, deleteMaterial, toggleTask, localDraft, acceptDraft, removeTask, feedback, saveNote, deleteNote, getChunks, recordFocus, notify }
 }
 export type LearningStore = ReturnType<typeof useLearning>

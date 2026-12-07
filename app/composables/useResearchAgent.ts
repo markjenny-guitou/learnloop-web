@@ -58,7 +58,7 @@ export function useResearchAgent(store: LearningStore) {
     const snapshot = checked.data, scope = documents.value.map(d => ({ ...d })), documentIds = scope.map(d => d.id), target = goal.value.trim()
     const operation = begin(); phase.value = 'running'; error.value = ''; steps.value = []; report.value = undefined
     try {
-      const chunks = (await store.getChunks()).filter(c => documentIds.includes(c.documentId) && c.text.trim()); operation.check()
+      const chunks = (await store.getChunks(true)).filter(c => documentIds.includes(c.documentId) && c.text.trim()); operation.check()
       if (!chunks.length) throw new Error('所选资料没有可检索片段，请先上传可读取的资料。')
       const catalog: ResearchEvidence[] = []
       for (let round = 0; round < RESEARCH_LIMITS.rounds; round++) {

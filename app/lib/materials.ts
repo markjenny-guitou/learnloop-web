@@ -27,7 +27,9 @@ export async function importMaterial(file: File, courseId: string, report: (text
     if (text.includes('\u0000') || (text.match(/\uFFFD/g)?.length ?? 0) > 10) throw new Error('请将文本文件保存为 UTF-8 编码后重试。')
     pages = [text]
   }
-  if (!pages.join('').trim()) throw new Error('未提取到文本。扫描件暂不支持，请上传文本型资料。')
+  if (!pages.some(page => page.trim())) {
+    throw new Error(/\.pdf$/i.test(file.name) ? 'PDF 中没有可读取的文字。扫描件请先转换为文本型 PDF。' : '文件内容为空，请补充文字后重试。')
+  }
   const id = uid()
   const chunks: Chunk[] = pages.flatMap((text, page) => splitStructuredText(text).map((part, order) => ({ id: uid(), documentId: id, courseId, ...part, page: page + 1, order })))
   if (chunks.length > 1500) throw new Error('资料内容较多，请拆分后再导入。')

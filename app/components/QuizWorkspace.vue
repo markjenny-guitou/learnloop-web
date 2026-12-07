@@ -6,6 +6,7 @@ import type { FollowUp } from '../../shared/investigation'
 const props=defineProps<{store:LearningStore}>()
 const emit=defineEmits<{navigate:[view:string]}>()
 const quiz=useQuiz(props.store)
+const route = useRoute()
 const {sessions,active,activeId,busy,phase,error,received}=quiz
 const settings=reactive<QuizSettings>({count:3,kind:'mixed',difficulty:'基础理解',target:''})
 const selectedIds=ref<string[]>([])
@@ -48,8 +49,12 @@ async function applyAgentProposal(){
   activeId.value=parent.id;await nextTick();prepareDiagnosis(proposal);props.store.practiceProposal.value=undefined
 }
 watch(()=>props.store.courseId.value,()=>{selectedIds.value=[];preferredIds.value=[];evidence.value=null;questionIndex.value=0})
-watch(()=>props.store.materials.value.map(m=>m.id).join(','),()=>{selectedIds.value=selectedIds.value.filter(id=>props.store.materials.value.some(m=>m.id===id))})
+watch(()=>props.store.currentMaterials.value.map(m=>m.id).join(','),()=>{selectedIds.value=selectedIds.value.filter(id=>props.store.currentMaterials.value.some(m=>m.id===id))})
 watch(activeId,()=>{questionIndex.value=0})
+watch([sessions, () => route.query.session], ([items, id], previous) => {
+  if (activeId.value && id === previous?.[1]) return
+  if (typeof id === 'string' && items.some(session => session.id === id && session.courseId === props.store.courseId.value)) openSession(id)
+}, { immediate: true })
 watch(()=>settings.target,value=>{if(followUp.value && value!==followUp.value.target)followUp.value=undefined})
 </script>
 
@@ -63,8 +68,8 @@ watch(()=>settings.target,value=>{if(followUp.value && value!==followUp.value.ta
         <div v-if="followUp" class="research-notice">针对性复测：{{followUp.target}}<button class="text-button" @click="followUp=undefined">取消关联</button></div>
         <div class="section-title"><h2><Icon name="Settings2" :size="17"/>定制这次练习</h2></div>
         <label class="field-label">资料范围 <small>已选 {{selectedIds.length}} / 6</small></label>
-        <div v-if="!store.materials.value.length" class="quiz-no-materials"><Icon name="FolderOpen" :size="25"/><p>请先上传自己的学习资料</p><button class="text-button green" @click="emit('navigate','materials')">前往资料库<Icon name="ArrowRight" :size="14"/></button></div>
-        <div v-else class="quiz-documents"><label v-for="material in store.materials.value" :key="material.id"><input type="checkbox" :checked="selectedIds.includes(material.id)" :disabled="busy || (!selectedIds.includes(material.id) && selectedIds.length>=6)" @change="toggleDocument(material.id)"/><span>{{material.name}}<small>{{material.chunkCount}} 个片段</small></span></label></div>
+        <div v-if="!store.currentMaterials.value.length" class="quiz-no-materials"><Icon name="FolderOpen" :size="25"/><p>请先上传自己的学习资料</p><button class="text-button green" @click="emit('navigate','materials')">前往资料库<Icon name="ArrowRight" :size="14"/></button></div>
+        <div v-else class="quiz-documents"><label v-for="material in store.currentMaterials.value" :key="material.id"><input type="checkbox" :checked="selectedIds.includes(material.id)" :disabled="busy || (!selectedIds.includes(material.id) && selectedIds.length>=6)" @change="toggleDocument(material.id)"/><span>{{material.name}}<small>{{material.chunkCount}} 个片段</small></span></label></div>
         <label class="field-label" for="quiz-target">练习目标 <small>选填</small></label><textarea id="quiz-target" v-model="settings.target" rows="2" maxlength="300" class="form-input" placeholder="输入希望检索的主题或关键词；留空则分散选取资料片段" :disabled="busy"/>
         <div v-if="preferredIds.length" class="quiz-retry-label"><Icon name="Target" :size="14"/>已优先关联上次薄弱项的原文片段<button class="text-button" :disabled="busy" @click="preferredIds=[]">清除</button></div>
         <label class="field-label" for="quiz-kind">题型</label><select id="quiz-kind" v-model="settings.kind" class="form-input" :disabled="busy"><option value="mixed">单选 + 简答</option><option value="single">单选题</option><option value="short">简答题</option></select>

@@ -20,7 +20,7 @@ export function useAgent(store: LearningStore) {
   }
   async function run(input: string) {
     if (running.value || !input.trim()) return
-    if (!store.materials.value.length) { store.notify('先上传一份自己的资料，再开始学习'); return }
+    if (!store.currentMaterials.value.length) { store.notify('请先添加一份现行资料，再开始学习'); return }
     abort = new AbortController()
     const signal = abort.signal
     const courseId = store.courseId.value
@@ -39,7 +39,9 @@ export function useAgent(store: LearningStore) {
         message.text = sources.length ? '已完成本地关键词检索，相关原文见下方来源卡片。\n\n当前尚未连接模型，因此不会生成 AI 回答。你可以点击来源阅读资料，或在设置中查看模型接入方式。' : '当前资料没有检索到相关片段。可以换一种表述，或补充资料。\n\n当前使用本地关键词检索，尚未连接 AI 模型。'
         message.status = 'done'; return
       }
-      const state = { date: today(), course: store.course.value?.name, goal: store.goal.value, dailyMinutes: store.dailyMinutes.value, planDays: store.planDays.value, materials: store.materials.value.map(m => ({ id: m.id, name: m.name })), tasks: store.tasks.value.slice(0, 30), feedback: store.events.value.slice(0, 10) }
+      const current = store.currentMaterials.value
+      const currentIds = new Set(current.map(material => material.id))
+      const state = { date: today(), course: store.course.value?.name, goal: store.goal.value, dailyMinutes: store.dailyMinutes.value, planDays: store.planDays.value, materials: current.map(m => ({ id: m.id, name: m.name })), tasks: store.tasks.value.filter(task => !task.documentId || currentIds.has(task.documentId)).slice(0, 30), feedback: store.events.value.filter(event => !event.documentId || currentIds.has(event.documentId)).slice(0, 10) }
       const steps: ToolCall[][] = []
       const observedSessions = new Set<string>()
       const history = messages.value.filter(m => m.id !== message.id && m.status === 'done').slice(-12).map(m => ({ role: m.role, content: m.text.slice(0, 12000) }))
@@ -92,7 +94,7 @@ export function useAgent(store: LearningStore) {
             toolTrace.detail = `返回 ${found.length} 个资料片段`
           } else if (call.name === 'getLearningState') { call.output = JSON.stringify(state); toolTrace.detail = '已读取真实任务与反馈' }
           else if (call.name === 'getPracticeResults' || call.name === 'getLearningEvidence') {
-            const records=(await db.quizzes.where('courseId').equals(courseId).toArray()).filter(q=>q.status==='submitted').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,3)
+            const records=(await db.quizzes.where('courseId').equals(courseId).toArray()).filter(q=>q.status==='submitted' && q.sources.every(source => currentIds.has(source.documentId))).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,3)
             records.forEach(record=>observedSessions.add(record.id))
             call.output=JSON.stringify(records.map(q=>({id:q.id,date:q.createdAt,count:q.questions.length,disputed:q.disputed.length,weakDocumentIds:weakDocuments(q),results:Object.values(q.reviews).map(r=>r.verdict),diagnosis:q.diagnosis?.items.filter(item=>!q.disputed.includes(item.questionId)).map(({questionId,category,target,action})=>({questionId,category,target,action})),followUp:q.followUp,note:'结果为学习辅助，不是正式成绩或掌握率'})))
             toolTrace.detail=`读取 ${records.length} 次真实练习记录`
@@ -107,7 +109,7 @@ export function useAgent(store: LearningStore) {
           }
           else {
             const proposed = args as { reason: string; tasks: Array<{ title: string; documentId: string; date: string; minutes: number }> }
-            if (!validateDraft(proposed.tasks, store.materials.value, store.dailyMinutes.value)) { call.output = JSON.stringify({ error: '计划不符合资料、日期或每日时间预算，请修正。' }); toolTrace.state = 'error' }
+            if (!validateDraft(proposed.tasks, store.currentMaterials.value, store.dailyMinutes.value)) { call.output = JSON.stringify({ error: '计划不符合资料、日期或每日时间预算，请修正。' }); toolTrace.state = 'error' }
             else { store.draft.value = proposed.tasks; store.draftReason.value = proposed.reason; call.output = JSON.stringify({ status: 'draft_waiting_for_user', count: proposed.tasks.length }); toolTrace.detail = '草案已生成，等待你确认保存' }
           }
           if (toolTrace.state !== 'error') toolTrace.state = 'done'
@@ -124,6 +126,7 @@ export function useAgent(store: LearningStore) {
     } finally { running.value = false }
   }
   function clear() { if (!running.value) messages.value = [] }
+  function reset() { stop(); messages.value = [] }
   onBeforeUnmount(stop)
-  return { messages, running, run, stop, clear }
+  return { messages, running, run, stop, clear, reset }
 }
